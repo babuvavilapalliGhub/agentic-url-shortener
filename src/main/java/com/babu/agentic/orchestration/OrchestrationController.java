@@ -8,17 +8,18 @@ import static com.babu.agentic.orchestration.Model.*;
 @RequestMapping("/api/orchestration")
 public class OrchestrationController {
     private final OrchestrationEngine engine; private final AuditLog audit;
-    public OrchestrationController(OrchestrationEngine engine,AuditLog audit){
-        this.engine=engine;this.audit=audit;}
+    private final ApproverDirectory approvers;
+    public OrchestrationController(OrchestrationEngine engine,AuditLog audit,ApproverDirectory approvers){
+        this.engine=engine;this.audit=audit;this.approvers=approvers;}
     public record StartRunRequest(@NotNull ScenarioType scenario,@NotBlank String requirement){}
-    public record GateDecisionRequest(@NotBlank String approver,boolean approved,String reason,
-                                      List<String> assumptions){}
+    public record GateDecisionRequest(String approver,boolean approved,String reason,
+                                      List<String> assumptions,String expectedFingerprint){}
     public record NodeView(String id,String title,String stage,String agentRole,List<String> dependencies,
                            String joinPolicy,String gate,String condition,String status,int attempts,
                            String evidence,String artifactPath,String outputHash,String inputsHash,String error){}
     public record RunView(String id,String scenario,String requirement,String status,Instant createdAt,
                           List<NodeView> nodes,List<Approval> approvals,List<String> assumptions,
-                          List<String> clarifyingQuestions){}
+                          List<String> clarifyingQuestions,String waitingFingerprint){}
     @PostMapping("/runs")
     RunView start(@RequestBody @jakarta.validation.Valid StartRunRequest req){
         return view(engine.start(req.scenario(),req.requirement()));}
@@ -28,15 +29,19 @@ public class OrchestrationController {
     RunView get(@PathVariable String id){return view(engine.get(id));}
     @PostMapping("/runs/{id}/gates/{gate}")
     RunView decide(@PathVariable String id,@PathVariable Gate gate,
+                   @RequestHeader(value="X-Approver-Token",required=false)String token,
                    @RequestBody @jakarta.validation.Valid GateDecisionRequest req){
-        return view(engine.decideGate(id,gate,req.approver(),req.approved(),
-            req.reason()==null?"":req.reason(),req.assumptions()));}
+        ApproverDirectory.Identity who=approvers.authenticate(token);
+        return view(engine.decideGate(id,gate,who.name(),who.role(),req.approved(),
+            req.reason()==null?"":req.reason(),req.assumptions(),req.expectedFingerprint()));}
     @PostMapping("/runs/{id}/halt")
-    RunView halt(@PathVariable String id,@RequestParam(defaultValue="operator")String actor){
-        return view(engine.halt(id,actor,"Manual halt"));}
+    RunView halt(@PathVariable String id,
+                 @RequestHeader(value="X-Approver-Token",required=false)String token){
+        return view(engine.halt(id,approvers.authenticate(token).name(),"Manual halt"));}
     @PostMapping("/runs/{id}/resume")
-    RunView resume(@PathVariable String id,@RequestParam(defaultValue="operator")String actor){
-        return view(engine.resume(id,actor));}
+    RunView resume(@PathVariable String id,
+                   @RequestHeader(value="X-Approver-Token",required=false)String token){
+        return view(engine.resume(id,approvers.authenticate(token).name()));}
     @PostMapping("/runs/{id}/nodes/{nodeId}/changed")
     Map<String,Object> changed(@PathVariable String id,@PathVariable String nodeId,
                                @RequestParam String newHash){
@@ -51,12 +56,17 @@ public class OrchestrationController {
     @GetMapping("/runs/{id}/summary")
     Map<String,Object> summary(@PathVariable String id){
         Run r=engine.get(id); Metrics m=engine.metrics(id);
-        return Map.of("runId",r.id,"scenario",r.scenario.name(),"status",r.status.name(),
-            "requirement",r.requirement,"successRate",m.successRate(),
-            "passedNodes",m.passedNodes()+"/"+m.totalNodes(),
-            "retries",m.retryCount(),"rollbacks",m.rollbackCount(),
-            "mttrMillis",m.mttrMillis(),"gateWaitMillis",r.gateWaitMillis,
-            "approvals",r.approvals,"criticalPath",engine.graphAnalysis(id).criticalPath());
+        Map<String,Object> out=new LinkedHashMap<>();
+        out.put("runId",r.id); out.put("scenario",r.scenario.name());
+        out.put("status",r.status.name()); out.put("requirement",r.requirement);
+        out.put("successRate",m.successRate());
+        out.put("passedNodes",m.passedNodes()+"/"+m.totalNodes());
+        out.put("retries",m.retryCount()); out.put("rollbacks",m.rollbackCount());
+        out.put("mttrMillis",m.mttrMillis()); out.put("gateWaitMillis",r.gateWaitMillis);
+        out.put("approvals",r.approvals);
+        out.put("criticalPath",engine.graphAnalysis(id).criticalPath());
+        out.put("waitingFingerprint",engine.waitingFingerprint(id));
+        return out;
     }
     @GetMapping("/metrics")
     Map<String,Object> aggregate(){return engine.aggregateMetrics();}
@@ -68,6 +78,7 @@ public class OrchestrationController {
             n.def.joinPolicy().name(),n.def.gate().name(),n.def.condition(),n.status.name(),
             n.attempts,n.evidence,n.artifactPath,n.outputHash,n.inputsHash,n.error)).toList();
         return new RunView(r.id,r.scenario.name(),r.requirement,r.status.name(),r.createdAt,
-            nodes,List.copyOf(r.approvals),List.copyOf(r.assumptions),List.copyOf(r.clarifyingQuestions));
+            nodes,List.copyOf(r.approvals),List.copyOf(r.assumptions),List.copyOf(r.clarifyingQuestions),
+            engine.waitingFingerprint(r.id));
     }
 }

@@ -46,6 +46,7 @@ public final class GraphValidator {
         Map<String,Integer> depth=new HashMap<>(); Map<String,String> parent=new HashMap<>();
         String deepest=null;
         for(List<String> lvl:levels) for(String id:lvl){
+            if(byId.get(id).condition()!=null){depth.put(id,0);continue;} // conditional branch is not on the guaranteed critical path
             int best=1; String bestParent=null;
             for(String dep:byId.get(id).dependencies()){
                 if(depth.getOrDefault(dep,0)+1>best){best=depth.get(dep)+1;bestParent=dep;}

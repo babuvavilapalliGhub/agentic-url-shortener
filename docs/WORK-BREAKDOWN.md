@@ -21,6 +21,7 @@ Work is committed in reviewable increments, one work package per
 commit (Conventional Commits): `feat(shortener): ...`,
 `feat(orchestration): ...`, `fix(governance): gate identity check`,
 `test: regression coverage`, `docs: requirements matrix`.
-Each commit builds and passes tests independently; gate fixes include
+Commits are grouped by work package so reviewers can follow the
+decomposition; gate fixes include
 their regression tests in the same commit so the defect and its proof
 travel together.

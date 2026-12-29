@@ -39,6 +39,15 @@ class OrchestrationApiTest {
         mvc.perform(get("/api/orchestration/metrics")).andExpect(status().isOk())
             .andExpect(jsonPath("$.totalRuns").isNumber());
         mvc.perform(get("/actuator/health")).andExpect(status().isOk());}
+    @Test void gateDecisionRequiresToken()throws Exception{
+        String resp=mvc.perform(post("/api/orchestration/runs").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"scenario\":\"GREENFIELD\",\"requirement\":\"Build a URL shortener\"}"))
+            .andReturn().getResponse().getContentAsString();
+        String id=json.readTree(resp).get("id").asText();
+        mvc.perform(post("/api/orchestration/runs/"+id+"/gates/REQUIREMENTS")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"approved\":true,\"reason\":\"ok\"}"))
+            .andExpect(status().isUnauthorized());}
     @Test void unknownRun404()throws Exception{
         mvc.perform(get("/api/orchestration/runs/nope")).andExpect(status().isNotFound());}
 }

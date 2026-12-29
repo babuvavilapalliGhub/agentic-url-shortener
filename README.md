@@ -24,7 +24,7 @@ humans own oversight, approvals, and final quality.**
 Requirements: JDK 21 (Maven wrapper included; or Maven 3.9+).
 
 ```bash
-./mvnw test              # full unit + integration suite (81 tests)
+./mvnw test              # full unit + integration suite (85 tests)
 ./mvnw spring-boot:run   # starts on http://localhost:8080
 ```
 
@@ -136,7 +136,7 @@ Errors use one structured shape: `{"timestamp","status","code","message"}`.
 
 ## Testing approach
 
-`mvn test` runs the full suite — **81 tests, all passing** (JUnit 5, Spring Boot Test, MockMvc):
+`mvn test` runs the full suite — **85 tests, all passing** (JUnit 5, Spring Boot Test, MockMvc):
 
 - **Shortener:** URL/SSRF validation matrix, rate-limiter unit tests, and
   end-to-end API tests (create, redirect + click recording, stats, alias
@@ -161,3 +161,24 @@ Errors use one structured shape: `{"timestamp","status","code","message"}`.
 - [docs/WORK-BREAKDOWN.md](docs/WORK-BREAKDOWN.md) — decomposition & commit strategy
 - [docs/DEMO.md](docs/DEMO.md) — 5-minute demo script
 - [docs/adr/](docs/adr/) — architecture decision records
+
+## Prototype boundary (what is real vs simulated)
+
+Real and enforced in code: dependency graph with parallel fan-out and
+join barriers, conditional remediation, gate identity/role/fingerprint
+checks, unresolved-question blocking, policy denials, evidence exit
+gates, bounded retries, rollback deleting partial artifacts, degraded
+fallback artifacts, safe-stop halt/resume, append-only audit, metrics,
+graph validation/critical path, SSRF/rate-limit/alias/expiry/analytics.
+
+Simulated, with the production path documented: specialist workers are
+deterministic (LLM-ready contract, ADR-003); brownfield impact analysis
+is a structured template over the known modules rather than a live
+codebase scan; run state is in-memory (audit JSONL persists; production
+would persist run state in PostgreSQL); approver tokens are demo config
+(production: SSO/OIDC); tester/security workers verify artifacts and
+report structured results rather than shelling out to CI scanners.
+
+Gate approvals require an `X-Approver-Token` header (demo tokens in
+`application.properties`: product-owner/architect/release-manager) and
+the `expectedFingerprint` from `GET /runs/{id}` (`waitingFingerprint`).

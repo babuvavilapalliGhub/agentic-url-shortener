@@ -23,7 +23,7 @@ public final class GraphFactory {
                 .deps("requirements").gate(Gate.DESIGN).scope("workspace/design").build(),
             NodeDef.builder("impl-api","Implement REST API").deps("design").scope("workspace/src/api").build(),
             NodeDef.builder("impl-persistence","Implement persistence").deps("design").scope("workspace/src/persistence").build(),
-            NodeDef.builder("impl-analytics","Implement analytics").deps("design").scope("workspace/src/analytics").build(),
+            NodeDef.builder("impl-analytics","Implement analytics").deps("design").scope("workspace/src/analytics").fallback("manual-analytics-report").build(),
             NodeDef.builder("tests","Test suite (join barrier)").stage("testing").role("tester")
                 .deps("impl-api","impl-persistence","impl-analytics").scope("workspace/tests").build(),
             NodeDef.builder("security","Security review").stage("security").role("security-reviewer")

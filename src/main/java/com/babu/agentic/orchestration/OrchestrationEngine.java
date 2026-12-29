@@ -43,9 +43,23 @@ public class OrchestrationEngine {
     }
     public Collection<Run> list(){return runs.values();}
 
-    /** Human gate decision; approval resumes execution, rejection halts safely. */
+    /** Internal/test entry: role is derived from the gate. HTTP callers use
+     *  the authenticated overload below. */
     public synchronized Run decideGate(String runId,Gate gate,String approver,boolean approved,String reason,
                                        List<String> assumptions){
+        return decideGate(runId,gate,approver,requiredRole(gate),approved,reason,assumptions,null);
+    }
+    public static String requiredRole(Gate gate){
+        return switch(gate){
+            case REQUIREMENTS->"product-owner";
+            case DESIGN->"architect";
+            case RELEASE->"release-manager";
+            case NONE->"none";
+        };
+    }
+    /** Human gate decision; approval resumes execution, rejection halts safely. */
+    public synchronized Run decideGate(String runId,Gate gate,String approver,String role,boolean approved,
+                                       String reason,List<String> assumptions,String expectedFingerprint){
         Run run=get(runId);
         // Gate identity check: an approval only counts for the gate the run
         // is actually waiting on. Approving RELEASE while REQUIREMENTS is
@@ -57,15 +71,29 @@ public class OrchestrationEngine {
         if(run.status!=RunStatus.WAITING_APPROVAL||waiting.def.gate()!=gate)
             throw ApiException.conflict("GATE_MISMATCH",
                 "Run is waiting on "+waiting.def.gate()+", not "+gate);
+        if(!requiredRole(gate).equals(role)&&!"admin".equals(role))
+            throw ApiException.badRequest("ROLE_NOT_AUTHORIZED",
+                "Gate "+gate+" requires role "+requiredRole(gate)+", approver has "+role);
+        if(approved&&expectedFingerprint!=null&&!expectedFingerprint.equals(fingerprint(waiting)))
+            throw ApiException.conflict("FINGERPRINT_MISMATCH",
+                "Evidence changed since review; re-read the run and approve the current fingerprint");
         // Ambiguity must be resolved, not waved through: every clarifying
         // question needs a recorded answer/assumption before approval.
         if(approved&&gate==Gate.REQUIREMENTS&&!run.clarifyingQuestions.isEmpty()){
-            int provided=(assumptions==null?0:assumptions.size())+run.assumptions.size();
+            java.util.Set<Integer> answered=new java.util.HashSet<>();
+            java.util.List<String> all=new java.util.ArrayList<>(run.assumptions);
+            if(assumptions!=null) all.addAll(assumptions);
+            for(String a:all){
+                java.util.regex.Matcher m=java.util.regex.Pattern
+                    .compile("^Q(\\d+)\\s*:\\s*(.{10,})$").matcher(a==null?"":a.trim());
+                if(m.matches()) answered.add(Integer.parseInt(m.group(1)));
+            }
+            int provided=answered.size();
             if(provided<run.clarifyingQuestions.size())
                 throw ApiException.conflict("UNRESOLVED_QUESTIONS",
                     run.clarifyingQuestions.size()+" clarifying question(s) must be answered "
                     +"or explicitly assumed before REQUIREMENTS approval; provided "+provided
-                    +". Questions: "+run.clarifyingQuestions);
+                    +" in 'Q<n>: <answer>' form. Questions: "+run.clarifyingQuestions);
         }
         PolicyEngine.Decision gov=policy.checkApproval(waiting.def,approver,approved,reason);
         if(!gov.allowed()) throw ApiException.badRequest("GOVERNANCE_DENIED",gov.reason());
@@ -149,6 +177,13 @@ public class OrchestrationEngine {
             total==0?0:(double)run.retryCount/total,run.rollbackCount,run.mttrMillis,latency,run.status);
     }
 
+    /** Fingerprint of the evidence currently awaiting approval, or null. */
+    public String waitingFingerprint(String runId){
+        Run run=runs.get(runId); if(run==null) return null;
+        return run.nodes.values().stream()
+            .filter(n->n.status==NodeStatus.WAITING_APPROVAL).findFirst()
+            .map(this::fingerprint).orElse(null);
+    }
     /** Static graph analysis (levels, critical path, parallelism) for a run. */
     public GraphValidator.Analysis graphAnalysis(String runId){
         Run run=get(runId);
@@ -259,10 +294,24 @@ public class OrchestrationEngine {
                     "attempt "+n.attempts+": "+e.getMessage());
                 rollback(run,n);
                 if(n.attempts>maxRetries){
-                    if(n.def.fallbackNodeId()!=null&&run.nodes.containsKey(n.def.fallbackNodeId())){
-                        audit.record(run.id,n.def.id(),"orchestrator","FALLBACK_ENGAGED",
-                            "Falling back to "+n.def.fallbackNodeId());
-                        n.status=NodeStatus.SKIPPED; return;
+                    if(n.def.fallbackNodeId()!=null){
+                        // Real degraded fallback: produce a minimal artifact so
+                        // downstream work continues explicitly degraded, not
+                        // silently as if the primary path had succeeded.
+                        try{
+                            Path dir=workspace.resolve(run.id); Files.createDirectories(dir);
+                            Path f=dir.resolve(n.def.id()+".md");
+                            Files.writeString(f,"# Degraded fallback for "+n.def.id()
+                                +"\nPrimary path failed: "+n.error
+                                +"\nFallback: "+n.def.fallbackNodeId()+" (manual follow-up required)\n");
+                            n.artifactPath=f.toString();
+                            n.evidence="degraded-fallback:"+n.def.fallbackNodeId();
+                            n.outputHash=AgentWorkers.sha256(Files.readString(f));
+                            n.status=NodeStatus.PASSED;
+                            audit.record(run.id,n.def.id(),"orchestrator","FALLBACK_ENGAGED",
+                                "Degraded fallback "+n.def.fallbackNodeId()+" produced "+f.getFileName());
+                            return;
+                        }catch(Exception fb){ /* fall through to halt */ }
                     }
                     n.status=NodeStatus.HALTED;
                     halt(run,n,"Retries exhausted at "+n.def.id()+" after "+n.attempts+" attempts");
@@ -277,8 +326,12 @@ public class OrchestrationEngine {
     }
     private void rollback(Run run,NodeState n){
         run.rollbackCount++;
+        boolean removed=false;
+        try{removed=Files.deleteIfExists(workspace.resolve(run.id).resolve(n.def.id()+".md"));}
+        catch(Exception ignored){/* best-effort cleanup; audit records outcome */}
         audit.record(run.id,n.def.id(),"orchestrator","ROLLBACK",
-            "Rolled back partial writes for "+n.def.id()+" (scope "+n.def.writeScope()+")");
+            "Rolled back "+n.def.id()+": partial artifact "+(removed?"deleted":"absent")
+            +" (scope "+n.def.writeScope()+")");
     }
     private void halt(Run run,NodeState node,String reason){
         run.status=RunStatus.HALTED; run.haltedAt=Instant.now();

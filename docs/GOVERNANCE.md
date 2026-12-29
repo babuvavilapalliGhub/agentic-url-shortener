@@ -15,7 +15,8 @@ authorize. Four independent layers enforce that:
 - **Fingerprint-bound approvals:** every approval records
   `sha256(nodeId | evidence | outputHash)`. If the artifact changes
   after approval, re-planning voids the approval and the gate must be
-  re-reviewed. Approving stale evidence is impossible.
+  re-reviewed. Approving with a stale expectedFingerprint returns 409; approvals are
+voided when artifacts change.
 
 ## 2. Policy engine (non-negotiable guardrails)
 Checked before any node executes; denial halts the run safely:
