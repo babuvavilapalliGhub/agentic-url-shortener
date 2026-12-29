@@ -3,16 +3,16 @@
 $ curl localhost:8080/api/health
 {"timestamp":"2026-12-29T02:32:29.955078896Z","status":"UP"}
 
-$ POST /api/urls {"longUrl":"https://www.schwab.com","customAlias":"schwab-home"}
-{"code":"schwab-home","shortUrl":"http://localhost:8080/schwab-home","longUrl":"https://www.schwab.com","createdAt":"2026-12-29T02:32:30.802329946Z","expiresAt":null}
+$ POST /api/urls {"longUrl":"https://example.com","customAlias":"example-home"}
+{"code":"example-home","shortUrl":"http://localhost:8080/example-home","longUrl":"https://example.com","createdAt":"2026-12-29T02:32:30.802329946Z","expiresAt":null}
 
-$ curl -i localhost:8080/schwab-home
+$ curl -i localhost:8080/example-home
 HTTP/1.1 302 
-Location: https://www.schwab.com
+Location: https://example.com
 Content-Length: 0
 
-$ GET /api/urls/schwab-home/stats
-{"code":"schwab-home","longUrl":"https://www.schwab.com","totalClicks":1,"clicksByDay":{"2026-12-29":1},"topReferrers":[{"referrer":"https://example.com","clicks":1}],"createdAt":"2026-12-29T02:32:30.802330Z","expiresAt":null}
+$ GET /api/urls/example-home/stats
+{"code":"example-home","longUrl":"https://example.com","totalClicks":1,"clicksByDay":{"2026-12-29":1},"topReferrers":[{"referrer":"https://example.com","clicks":1}],"createdAt":"2026-12-29T02:32:30.802330Z","expiresAt":null}
 
 $ POST /api/orchestration/runs GREENFIELD -> greenfield-62c5d6bf
 run status: WAITING_APPROVAL

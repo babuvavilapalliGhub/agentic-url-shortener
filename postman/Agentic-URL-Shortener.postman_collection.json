@@ -11,7 +11,7 @@
     },
     {
       "key": "code",
-      "value": "schwab-home"
+      "value": "example-home"
     },
     {
       "key": "runId",
@@ -50,7 +50,7 @@
             "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"longUrl\": \"https://www.schwab.com\"\n}"
+              "raw": "{\n  \"longUrl\": \"https://example.com\"\n}"
             }
           }
         },
@@ -68,7 +68,7 @@
             "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"longUrl\": \"https://www.schwab.com\",\n  \"customAlias\": \"schwab-home\"\n}"
+              "raw": "{\n  \"longUrl\": \"https://example.com\",\n  \"customAlias\": \"example-home\"\n}"
             }
           }
         },
@@ -86,7 +86,7 @@
             "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"longUrl\": \"https://www.schwab.com\",\n  \"expiresAt\": \"2027-01-31T00:00:00Z\"\n}"
+              "raw": "{\n  \"longUrl\": \"https://example.com\",\n  \"expiresAt\": \"2027-01-31T00:00:00Z\"\n}"
             }
           }
         },

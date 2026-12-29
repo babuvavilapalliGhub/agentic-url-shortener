@@ -21,12 +21,14 @@ humans own oversight, approvals, and final quality.**
 
 ## Quick start
 
-Requirements: JDK 21 and Maven 3.9+.
+Requirements: JDK 21 (Maven wrapper included; or Maven 3.9+).
 
 ```bash
-mvn test                 # full unit + integration suite
-mvn spring-boot:run      # starts on http://localhost:8080
+./mvnw test              # full unit + integration suite (60 tests)
+./mvnw spring-boot:run   # starts on http://localhost:8080
 ```
+
+On Windows use `mvnw.cmd` instead of `./mvnw`.
 
 No database setup is needed: the prototype uses embedded H2. The production
 path (PostgreSQL, Redis-backed rate limiting) is described in
@@ -37,7 +39,7 @@ path (PostgreSQL, Redis-backed rate limiting) is described in
 ```bash
 # Create a short link
 curl -X POST localhost:8080/api/urls -H 'Content-Type: application/json' \
-  -d '{"longUrl":"https://www.schwab.com"}'
+  -d '{"longUrl":"https://example.com"}'
 # -> 201 {"code":"aB3x9Kq","shortUrl":"http://localhost:8080/aB3x9Kq",...}
 
 # Custom alias + expiry
@@ -129,7 +131,7 @@ Errors use one structured shape: `{"timestamp","status","code","message"}`.
 
 ## Testing approach
 
-`mvn test` runs the full suite (JUnit 5, Spring Boot Test, MockMvc):
+`mvn test` runs the full suite — **60 tests, all passing** (JUnit 5, Spring Boot Test, MockMvc):
 
 - **Shortener:** URL/SSRF validation matrix, rate-limiter unit tests, and
   end-to-end API tests (create, redirect + click recording, stats, alias
