@@ -13,4 +13,4 @@ jobs:
           java-version: '21'
           cache: maven
       - name: Build and test
-        run: ./mvnw -B verify
+        run: sed -i 's/\r$//' mvnw && bash mvnw -B verify

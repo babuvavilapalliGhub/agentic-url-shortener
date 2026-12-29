@@ -9,10 +9,12 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * Specialist agents. In this prototype they are deterministic simulated workers: each produces a
- * real markdown artifact in the run workspace and returns machine-checkable evidence. The
- * orchestration guarantees (gates, retries, audit, re-planning) are real; swapping a worker for an
- * LLM-backed agent does not change the engine contract.
+ * Specialist agents. By default they are deterministic workers; with app.llm.api-key set, each
+ * artifact also gets an LLM agent review (see LlmWorkerClient). In this prototype they are
+ * deterministic simulated workers: each produces a real markdown artifact in the run workspace and
+ * returns machine-checkable evidence. The orchestration guarantees (gates, retries, audit,
+ * re-planning) are real; swapping a worker for an LLM-backed agent does not change the engine
+ * contract.
  */
 @Component
 public class AgentWorkers {
@@ -27,6 +29,16 @@ public class AgentWorkers {
   }
 
   private final Map<String, Worker> overrides = new HashMap<>();
+  private final LlmWorkerClient llm;
+
+  public AgentWorkers() {
+    this(new LlmWorkerClient("", "", ""));
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public AgentWorkers(LlmWorkerClient llm) {
+    this.llm = llm;
+  }
 
   /** Test/extension hook: replace the worker for one node id. */
   public void override(String nodeId, Worker w) {
@@ -298,6 +310,17 @@ public class AgentWorkers {
 
   private Result artifact(Model.Run run, Model.NodeState node, Path dir, String content)
       throws Exception {
+    // Optional LLM review appended with attribution when a key is configured;
+    // deterministic artifact remains the evidence of record either way.
+    var llmReview = llm.review(node.def.agentRole(), run.requirement, content);
+    if (llmReview.isPresent())
+      content =
+          content
+              + "\n\n## LLM agent review ("
+              + node.def.agentRole()
+              + ")\n"
+              + llmReview.get()
+              + "\n";
     Files.createDirectories(dir);
     Path file = dir.resolve(node.def.id() + ".md");
     Files.writeString(file, content);

@@ -24,7 +24,7 @@ humans own oversight, approvals, and final quality.**
 Requirements: JDK 21 (Maven wrapper included; or Maven 3.9+).
 
 ```bash
-./mvnw test              # full unit + integration suite (93 tests)
+./mvnw test              # full unit + integration suite (95 tests)
 ./mvnw spring-boot:run   # starts on http://localhost:8080
 ```
 
@@ -136,7 +136,7 @@ Errors use one structured shape: `{"timestamp","status","code","message"}`.
 
 ## Testing approach
 
-`mvn test` runs the full suite — **93 tests, all passing** (JUnit 5, Spring Boot Test, MockMvc):
+`mvn test` runs the full suite — **95 tests, all passing** (JUnit 5, Spring Boot Test, MockMvc):
 
 - **Shortener:** URL/SSRF validation matrix, rate-limiter unit tests, and
   end-to-end API tests (create, redirect + click recording, stats, alias
@@ -152,7 +152,7 @@ Errors use one structured shape: `{"timestamp","status","code","message"}`.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — components, orchestration
   model, control flow, key decisions and alternatives
 - [docs/SCENARIOS.md](docs/SCENARIOS.md) — greenfield, brownfield, ambiguous
-- [docs/FINAL-SUMMARY.md](docs/FINAL-SUMMARY.md) — plan, rationale,
+- [docs/FINAL-SUMMARY.md, docs/RUNBOOK.md](docs/FINAL-SUMMARY.md, docs/RUNBOOK.md) — plan, rationale,
   risks/trade-offs, assumptions, limitations
 - [docs/sample-run-log.txt](docs/sample-run-log.txt) — a real captured run
 - [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) — traceability matrix,
