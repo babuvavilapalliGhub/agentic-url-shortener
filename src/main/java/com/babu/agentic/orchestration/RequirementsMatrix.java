@@ -1,5 +1,6 @@
 package com.babu.agentic.orchestration;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -104,6 +105,74 @@ public final class RequirementsMatrix {
               + "append-only and never blocks node completion evidence",
           "Recovery: halted run resumes without re-executing passed nodes; "
               + "MTTR measured from halt to resume");
+
+  /**
+   * Requirement-derived rows: capabilities named in the requirement get their own traced row
+   * (delivered by the branch GraphFactory adds for them), so the matrix is not identical for every
+   * run.
+   */
+  public static List<Row> rowsFor(String requirement) {
+    List<Row> rows = new ArrayList<>(ROWS);
+    String req = requirement == null ? "" : requirement.toLowerCase();
+    int n = 8;
+    if (req.contains("expir") || req.contains("ttl"))
+      rows.add(
+          new Row(
+              "FR-" + (n++),
+              "Requirement-named link expiry policy",
+              "Expiry enforced at redirect (410); policy recorded as assumption",
+              "impl-expiry",
+              "GraphFactoryTest, UrlShortenerApiTest"));
+    if (req.contains("auth") || req.contains("login") || req.contains("api key"))
+      rows.add(
+          new Row(
+              "FR-" + (n++),
+              "Requirement-named authentication",
+              "Unauthenticated create rejected; approver identity from token, never body",
+              "impl-auth",
+              "OrchestrationApiTest"));
+    if (req.contains("metric") || req.contains("monitor") || req.contains("observab"))
+      rows.add(
+          new Row(
+              "FR-" + (n++),
+              "Requirement-named observability",
+              "Actuator health/metrics exposed; audit + reliability metrics queryable",
+              "impl-observability",
+              "OrchestrationApiTest"));
+    if (req.contains("analytic") || req.contains("stats") || req.contains("click"))
+      rows.add(
+          new Row(
+              "FR-" + (n++),
+              "Requirement-named click analytics detail",
+              "Total, per-day and referrer breakdown match recorded clicks",
+              "impl-analytics",
+              "UrlShortenerApiTest"));
+    return rows;
+  }
+
+  public static String markdown(String requirement) {
+    StringBuilder sb =
+        new StringBuilder("\n## Requirements traceability matrix\n\n")
+            .append("| ID | Requirement | Acceptance criteria | Delivered by | Verified by |\n")
+            .append("|---|---|---|---|---|\n");
+    rowsFor(requirement)
+        .forEach(
+            r ->
+                sb.append("| ")
+                    .append(r.id())
+                    .append(" | ")
+                    .append(r.requirement())
+                    .append(" | ")
+                    .append(r.acceptanceCriteria())
+                    .append(" | ")
+                    .append(r.deliveredBy())
+                    .append(" | ")
+                    .append(r.verifiedBy())
+                    .append(" |\n"));
+    sb.append("\n## Capacity & latency targets\n\n");
+    NFR_TARGETS.forEach(x -> sb.append("- ").append(x).append("\n"));
+    return sb.toString();
+  }
 
   public static String markdown() {
     StringBuilder sb =

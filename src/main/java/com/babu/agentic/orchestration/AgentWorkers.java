@@ -71,7 +71,7 @@ public class AgentWorkers {
       questions.forEach(q -> sb.append("- ").append(q).append("\n"));
     }
     sb.append("\n## Normalized problem\nDeliver: ").append(run.requirement).append("\n");
-    sb.append(RequirementsMatrix.markdown());
+    sb.append(RequirementsMatrix.markdown(run.requirement));
     return artifact(run, node, dir, sb.toString());
   }
 
@@ -105,13 +105,28 @@ public class AgentWorkers {
       if (req.contains(k)) keywords.add(k);
     if (keywords.isEmpty()) keywords.add("url");
     StringBuilder scanned = new StringBuilder();
+    java.util.Set<String> endpoints = new java.util.TreeSet<>();
     Path src = Path.of("src/main/java");
     int filesScanned = 0;
     if (Files.isDirectory(src)) {
       try (var stream = Files.walk(src)) {
         for (Path f : stream.filter(f -> f.toString().endsWith(".java")).toList()) {
           filesScanned++;
-          String content = Files.readString(f).toLowerCase(java.util.Locale.ROOT);
+          String raw = Files.readString(f);
+          String content = raw.toLowerCase(java.util.Locale.ROOT);
+          // Extract real endpoints declared in matched controllers.
+          var mapping =
+              java.util.regex.Pattern.compile(
+                      "@(Get|Post|Put|Delete|Patch)Mapping\\(\\s*\"([^\"]*)\"")
+                  .matcher(raw);
+          while (mapping.find())
+            endpoints.add(
+                mapping.group(1).toUpperCase(java.util.Locale.ROOT)
+                    + " "
+                    + mapping.group(2)
+                    + " ("
+                    + f.getFileName()
+                    + ")");
           java.util.List<String> hits = keywords.stream().filter(content::contains).toList();
           if (!hits.isEmpty())
             scanned
@@ -138,10 +153,13 @@ public class AgentWorkers {
                 ? "- no matching modules found (source tree absent in packaged run)\n"
                 : scanned.toString())
             + "\n"
-            + "## Impacted APIs\n"
-            + "- POST /api/urls (optional fields, backward compatible)\n"
-            + "- GET /{code} (302 contract unchanged; 410 for expired)\n"
-            + "- GET /api/urls/{code}/stats\n\n"
+            + "## Impacted APIs (extracted from controllers)\n"
+            + (endpoints.isEmpty()
+                ? "- none extracted (source tree absent in packaged run)\n"
+                : endpoints.stream()
+                    .map(e -> "- " + e + "\n")
+                    .collect(java.util.stream.Collectors.joining()))
+            + "\nBackward compatibility: new fields optional; 302/404/410 contracts unchanged.\n\n"
             + "## Data flows & risks\n"
             + "Redirect path writes click events; analytics aggregates by day/referrer. Risk: write"
             + " amplification on hot links -> async/batched writes at scale.\n"
