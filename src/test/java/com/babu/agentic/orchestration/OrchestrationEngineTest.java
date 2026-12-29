@@ -180,14 +180,14 @@ class OrchestrationEngineTest {
         String id=r.id;
         var ex=assertThrows(com.babu.agentic.common.ApiException.class,
             ()->engine.decideGate(id,Gate.REQUIREMENTS,"mallory","release-manager",true,"ok",
-                List.of("Q1: total, per-day, referrer; 90-day retention"),null));
+                List.of("Q1: total, per-day, referrer; 90-day retention","Q2: internal staff users; success = SLOs met"),null));
         assertEquals("ROLE_NOT_AUTHORIZED",ex.code());}
     @Test void staleFingerprintApprovalIsRejected(){
         Run r=engine.start(ScenarioType.GREENFIELD,"Build a URL shortener with analytics");
         String id=r.id;
         var ex=assertThrows(com.babu.agentic.common.ApiException.class,
             ()->engine.decideGate(id,Gate.REQUIREMENTS,"babu","product-owner",true,"ok",
-                List.of("Q1: total, per-day, referrer; 90-day retention"),"deadbeef"));
+                List.of("Q1: total, per-day, referrer; 90-day retention","Q2: internal staff users; success = SLOs met"),"deadbeef"));
         assertEquals("FINGERPRINT_MISMATCH",ex.code());
         assertNotNull(engine.waitingFingerprint(id));}
 
@@ -196,14 +196,14 @@ class OrchestrationEngineTest {
         String id=r.id;
         var ex=assertThrows(com.babu.agentic.common.ApiException.class,
             ()->engine.decideGate(id,Gate.REQUIREMENTS,"babu","product-owner",true,"ok",
-                List.of("Q1: total, per-day, referrer; 90-day retention"),null));
+                List.of("Q1: total, per-day, referrer; 90-day retention","Q2: internal staff users; success = SLOs met"),null));
         assertEquals("FINGERPRINT_REQUIRED",ex.code());}
     @Test void wrongRoleIs403(){
         Run r=engine.start(ScenarioType.GREENFIELD,"Build a URL shortener with analytics");
         String id=r.id;
         var ex=assertThrows(com.babu.agentic.common.ApiException.class,
             ()->engine.decideGate(id,Gate.REQUIREMENTS,"mallory","architect",true,"ok",
-                List.of("Q1: total, per-day, referrer; 90-day retention"),
+                List.of("Q1: total, per-day, referrer; 90-day retention","Q2: internal staff users; success = SLOs met"),
                 engine.waitingFingerprint(id)));
         assertEquals(403,ex.status().value());}
     @Test void breakGlassRequiresReasonAndAudits(){
@@ -211,9 +211,9 @@ class OrchestrationEngineTest {
         String id=r.id; String fp=engine.waitingFingerprint(id);
         assertThrows(com.babu.agentic.common.ApiException.class,
             ()->engine.decideGate(id,Gate.REQUIREMENTS,"admin","admin",true,"",
-                List.of("Q1: total, per-day, referrer; 90-day retention"),fp));
+                List.of("Q1: total, per-day, referrer; 90-day retention","Q2: internal staff users; success = SLOs met"),fp));
         r=engine.decideGate(id,Gate.REQUIREMENTS,"admin","admin",true,"PO unavailable, incident",
-            List.of("Q1: total, per-day, referrer; 90-day retention"),fp);
+            List.of("Q1: total, per-day, referrer; 90-day retention","Q2: internal staff users; success = SLOs met"),fp);
         assertTrue(audit.events(id).stream().anyMatch(e->e.event().equals("BREAK_GLASS_OVERRIDE")));}
     @Test void amendRequirementReplansAndVoidsApprovals(){
         Run r=approveAll(engine.start(ScenarioType.GREENFIELD,"Build a URL shortener with analytics"));

@@ -24,7 +24,7 @@ class OrchestrationApiTest {
                 .header("X-Approver-Token",tokens[i])
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"approved\":true,\"reason\":\"ok\",\"expectedFingerprint\":\""+fp
-                    +"\",\"assumptions\":[\"Q1: internal staff users; success = every link resolves\"]}")
+                    +"\",\"assumptions\":[\"Q1: internal staff users; success = every link resolves\"]}"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();}
         org.junit.jupiter.api.Assertions.assertEquals("COMPLETED",json.readTree(resp).get("status").asText());
         mvc.perform(get("/api/orchestration/runs/"+id+"/metrics")).andExpect(status().isOk())
