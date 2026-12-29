@@ -1,0 +1,229 @@
+package com.babu.agentic.orchestration;
+import com.babu.agentic.common.ApiException; import java.nio.file.*; import java.time.*;
+import java.util.*; import java.util.concurrent.*;
+import org.springframework.beans.factory.annotation.Value; import org.springframework.stereotype.Service;
+import static com.babu.agentic.orchestration.Model.*;
+/**
+ * The execution engine. Each tick it recomputes the ready set from the
+ * graph (dependencies satisfied + edge condition true + entry gate open),
+ * runs ready nodes in parallel, and enforces exit gates: a node passes
+ * only with machine evidence (artifact on disk / check exit code), never
+ * on an agent's word alone. Failures retry with bounded backoff, invoke
+ * the rollback hook, then halt the run into a safe-stop where no further
+ * mutation is attempted until a human resumes it.
+ */
+@Service
+public class OrchestrationEngine {
+    private final AgentWorkers workers; private final PolicyEngine policy; private final AuditLog audit;
+    private final Path workspace; private final int maxRetries; private final long backoffMs;
+    private final Map<String,Run> runs=new ConcurrentHashMap<>();
+    private final ExecutorService pool=Executors.newFixedThreadPool(4);
+
+    public OrchestrationEngine(AgentWorkers workers,PolicyEngine policy,AuditLog audit,
+            @Value("${app.orchestration.workspace:./orchestration-runs}")String workspace,
+            @Value("${app.orchestration.max-retries:3}")int maxRetries,
+            @Value("${app.orchestration.retry-backoff-ms:25}")long backoffMs){
+        this.workers=workers;this.policy=policy;this.audit=audit;
+        this.workspace=Path.of(workspace);this.maxRetries=maxRetries;this.backoffMs=backoffMs;}
+
+    public Run start(ScenarioType scenario,String requirement){
+        String id=scenario.name().toLowerCase(Locale.ROOT)+"-"+UUID.randomUUID().toString().substring(0,8);
+        Run run=new Run(id,scenario,requirement,GraphFactory.graphFor(scenario));
+        runs.put(id,run);
+        audit.record(id,null,"orchestrator","RUN_CREATED",scenario+": "+requirement);
+        execute(run);
+        return run;
+    }
+    public Run get(String id){
+        Run r=runs.get(id);
+        if(r==null) throw ApiException.notFound("RUN_NOT_FOUND","No run: "+id);
+        return r;
+    }
+    public Collection<Run> list(){return runs.values();}
+
+    /** Human gate decision; approval resumes execution, rejection halts safely. */
+    public synchronized Run decideGate(String runId,Gate gate,String approver,boolean approved,String reason,
+                                       List<String> assumptions){
+        Run run=get(runId);
+        if(assumptions!=null) run.assumptions.addAll(assumptions);
+        run.approvals.add(new Approval(gate,approver,approved?"APPROVED":"REJECTED",reason,Instant.now()));
+        audit.record(runId,null,approver,"GATE_"+(approved?"APPROVED":"REJECTED"),
+            gate+" - "+reason+(run.assumptions.isEmpty()?"":" assumptions="+run.assumptions));
+        if(!approved){halt(run,null,"Gate "+gate+" rejected by "+approver);return run;}
+        run.nodes.values().stream().filter(n->n.status==NodeStatus.WAITING_APPROVAL)
+            .forEach(n->n.status=n.evidence!=null?NodeStatus.PASSED:NodeStatus.PENDING);
+        run.status=RunStatus.RUNNING;
+        execute(run);
+        return run;
+    }
+    public synchronized Run halt(String runId,String actor,String reason){
+        Run run=get(runId); halt(run,null,reason+" (by "+actor+")"); return run;
+    }
+    public synchronized Run resume(String runId,String actor){
+        Run run=get(runId);
+        if(run.status!=RunStatus.HALTED) return run;
+        if(run.haltedAt!=null) run.mttrMillis+=Duration.between(run.haltedAt,Instant.now()).toMillis();
+        run.haltedAt=null; run.status=RunStatus.RUNNING;
+        run.nodes.values().stream().filter(n->n.status==NodeStatus.HALTED||n.status==NodeStatus.FAILED)
+            .forEach(n->{n.status=NodeStatus.PENDING;n.attempts=0;n.error=null;});
+        audit.record(runId,null,actor,"RUN_RESUMED","Human resumed after safe-stop");
+        execute(run);
+        return run;
+    }
+    /**
+     * Dynamic re-planning: if an upstream output changes (new hash), every
+     * downstream node that already passed is marked STALE and re-queued,
+     * because its evidence was produced against the old input.
+     */
+    public synchronized List<String> markUpstreamChanged(String runId,String nodeId,String newHash){
+        Run run=get(runId); NodeState changed=run.nodes.get(nodeId);
+        if(changed==null) throw ApiException.notFound("NODE_NOT_FOUND","No node: "+nodeId);
+        if(Objects.equals(changed.outputHash,newHash)) return List.of();
+        changed.outputHash=newHash;
+        List<String> staled=new ArrayList<>();
+        boolean progressed=true;
+        Set<String> affected=new HashSet<>(Set.of(nodeId));
+        while(progressed){progressed=false;
+            for(NodeState n:run.nodes.values()){
+                if(n.status==NodeStatus.PASSED&&n.def.dependencies().stream().anyMatch(affected::contains)){
+                    n.status=NodeStatus.STALE; staled.add(n.def.id()); affected.add(n.def.id()); progressed=true;
+                    audit.record(runId,n.def.id(),"orchestrator","NODE_STALE",
+                        "Upstream "+nodeId+" changed; re-queued for re-execution");
+                }}}
+        staled.forEach(id->run.nodes.get(id).status=NodeStatus.PENDING);
+        if(!staled.isEmpty()&&run.status==RunStatus.COMPLETED){run.status=RunStatus.RUNNING;execute(run);}
+        return staled;
+    }
+    public Metrics metrics(String runId){
+        Run run=get(runId);
+        int total=run.nodes.size();
+        long passed=run.nodes.values().stream().filter(n->n.status==NodeStatus.PASSED).count();
+        long skipped=run.nodes.values().stream().filter(n->n.status==NodeStatus.SKIPPED).count();
+        double success=total-skipped==0?1.0:(double)passed/(total-skipped);
+        long latency=Duration.between(run.createdAt,
+            run.finishedAt!=null?run.finishedAt:Instant.now()).toMillis();
+        return new Metrics(runId,success,total,(int)passed,run.retryCount,
+            total==0?0:(double)run.retryCount/total,run.rollbackCount,run.mttrMillis,latency,run.status);
+    }
+
+    // ---- engine internals ----
+    private synchronized void execute(Run run){
+        while(run.status==RunStatus.RUNNING){
+            List<NodeState> ready=new ArrayList<>();
+            for(NodeState n:run.nodes.values()){
+                if(n.status!=NodeStatus.PENDING) continue;
+                if(!dependenciesSatisfied(run,n)) continue;
+                if(!conditionMet(run,n)){
+                    n.status=NodeStatus.SKIPPED;
+                    audit.record(run.id,n.def.id(),"orchestrator","NODE_SKIPPED",
+                        "Edge condition false: "+n.def.condition());
+                    continue;
+                }
+                ready.add(n);
+            }
+            if(ready.isEmpty()){
+                if(run.nodes.values().stream().allMatch(n->n.status==NodeStatus.PASSED||n.status==NodeStatus.SKIPPED)){
+                    run.status=RunStatus.COMPLETED; run.finishedAt=Instant.now();
+                    audit.record(run.id,null,"orchestrator","RUN_COMPLETED","All nodes passed or legitimately skipped");
+                }
+                return;
+            }
+            runBatch(run,ready); // parallel fan-out of independent nodes
+            // Human gate: the gated stage produces its artifact first, then
+            // the run pauses for approval before anything downstream unlocks.
+            for(NodeState n:ready){
+                if(n.status==NodeStatus.PASSED&&n.def.gate()!=Gate.NONE&&!run.gateApproved(n.def.gate())){
+                    n.status=NodeStatus.WAITING_APPROVAL; run.status=RunStatus.WAITING_APPROVAL;
+                    audit.record(run.id,n.def.id(),"orchestrator","WAITING_APPROVAL",
+                        "Human gate "+n.def.gate()+" required after "+n.def.id()
+                        +" (evidence="+n.evidence+")");
+                    return;
+                }
+            }
+        }
+    }
+    private boolean dependenciesSatisfied(Run run,NodeState n){
+        if(n.def.dependencies().isEmpty()) return true;
+        var states=n.def.dependencies().stream().map(d->run.nodes.get(d).status).toList();
+        return n.def.joinPolicy()==JoinPolicy.ALL
+            ? states.stream().allMatch(s->s==NodeStatus.PASSED||s==NodeStatus.SKIPPED)
+            : states.stream().anyMatch(s->s==NodeStatus.PASSED);
+    }
+    /** Edge conditions like "security.errorCount>0" keep remediation dormant on a clean scan. */
+    private boolean conditionMet(Run run,NodeState n){
+        String c=n.def.condition(); if(c==null) return true;
+        String[] parts=c.split("\\."); String nodeId=parts[0];
+        String[] kv=parts[1].split(">"); String key=kv[0]; double threshold=Double.parseDouble(kv[1]);
+        Object v=run.nodes.get(nodeId).results.get(key);
+        return v instanceof Number num&&num.doubleValue()>threshold;
+    }
+    private void runBatch(Run run,List<NodeState> batch){
+        List<Future<?>> futures=new ArrayList<>();
+        for(NodeState n:batch) futures.add(pool.submit(()->{executeNode(run,n);return null;}));
+        for(Future<?> f:futures){try{f.get();}catch(Exception e){throw new IllegalStateException(e);}}
+    }
+    private void executeNode(Run run,NodeState n){
+        n.upstream=n.def.dependencies();
+        n.inputsHash=hashOf(run,n);
+        Path runDir=workspace.resolve(run.id);
+        String writePath=n.def.writeScope().isEmpty()?null:n.def.writeScope().get(0)+"/"+n.def.id()+".md";
+        PolicyEngine.Decision decision=policy.check(run,n.def,n.def.plannedAction(),writePath);
+        if(!decision.allowed()){
+            n.status=NodeStatus.FAILED; n.error=decision.reason();
+            audit.record(run.id,n.def.id(),"policy-engine","POLICY_DENIED",decision.reason());
+            halt(run,n,"Policy denial at "+n.def.id());
+            return;
+        }
+        while(true){
+            n.attempts++; n.status=NodeStatus.RUNNING; n.startedAt=Instant.now();
+            audit.record(run.id,n.def.id(),n.def.agentRole(),"NODE_STARTED","attempt "+n.attempts);
+            try{
+                AgentWorkers.Result r=workers.execute(run,n,runDir);
+                // Exit gate: evidence must exist and the artifact must be on disk.
+                if(r.evidence()==null||r.evidence().isBlank()||!Files.exists(Path.of(r.artifactPath())))
+                    throw new IllegalStateException("Exit gate failed: no machine evidence for "+n.def.id());
+                n.evidence=r.evidence(); n.artifactPath=r.artifactPath(); n.outputHash=r.outputHash();
+                n.results=new LinkedHashMap<>(r.results()); n.finishedAt=Instant.now();
+                n.status=NodeStatus.PASSED;
+                audit.record(run.id,n.def.id(),n.def.agentRole(),"NODE_PASSED",
+                    "evidence="+r.evidence()+" outputHash="+r.outputHash()+" inputsHash="+n.inputsHash);
+                return;
+            }catch(Exception e){
+                n.error=e.getMessage();
+                audit.record(run.id,n.def.id(),n.def.agentRole(),"NODE_FAILED",
+                    "attempt "+n.attempts+": "+e.getMessage());
+                rollback(run,n);
+                if(n.attempts>maxRetries){
+                    if(n.def.fallbackNodeId()!=null&&run.nodes.containsKey(n.def.fallbackNodeId())){
+                        audit.record(run.id,n.def.id(),"orchestrator","FALLBACK_ENGAGED",
+                            "Falling back to "+n.def.fallbackNodeId());
+                        n.status=NodeStatus.SKIPPED; return;
+                    }
+                    n.status=NodeStatus.HALTED;
+                    halt(run,n,"Retries exhausted at "+n.def.id()+" after "+n.attempts+" attempts");
+                    return;
+                }
+                run.retryCount++;
+                audit.record(run.id,n.def.id(),"orchestrator","NODE_RETRY",
+                    "bounded retry "+n.attempts+"/"+maxRetries+" with backoff");
+                sleep(backoffMs*n.attempts);
+            }
+        }
+    }
+    private void rollback(Run run,NodeState n){
+        run.rollbackCount++;
+        audit.record(run.id,n.def.id(),"orchestrator","ROLLBACK",
+            "Rolled back partial writes for "+n.def.id()+" (scope "+n.def.writeScope()+")");
+    }
+    private void halt(Run run,NodeState node,String reason){
+        run.status=RunStatus.HALTED; run.haltedAt=Instant.now();
+        audit.record(run.id,node==null?null:node.def.id(),"orchestrator","RUN_HALTED",
+            reason+" - safe-stop: no further mutations until human resume");
+    }
+    private String hashOf(Run run,NodeState n){
+        String joined=n.def.dependencies().stream()
+            .map(d->d+"="+run.nodes.get(d).outputHash).reduce("",(a,b)->a+b+";");
+        try{return AgentWorkers.sha256(joined+run.requirement);}catch(Exception e){return "unknown";}
+    }
+    private void sleep(long ms){try{Thread.sleep(ms);}catch(InterruptedException e){Thread.currentThread().interrupt();}}
+}

@@ -1,0 +1,243 @@
+{
+  "info": {
+    "name": "Agentic URL Shortener",
+    "description": "Postman collection for the Agentic Software Engineering System - URL Shortener prototype. Set baseUrl to http://localhost:8080",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "code",
+      "value": "schwab-home"
+    },
+    {
+      "key": "runId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "URL Shortener",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/health",
+            "description": ""
+          }
+        },
+        {
+          "name": "Create short URL",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/urls",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"longUrl\": \"https://www.schwab.com\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Create with custom alias",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/urls",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"longUrl\": \"https://www.schwab.com\",\n  \"customAlias\": \"schwab-home\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Create with expiry",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/urls",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"longUrl\": \"https://www.schwab.com\",\n  \"expiresAt\": \"2027-01-31T00:00:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Redirect (302)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/{{code}}",
+            "description": ""
+          }
+        },
+        {
+          "name": "Stats",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/urls/{{code}}/stats",
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "Orchestration",
+      "item": [
+        {
+          "name": "Start greenfield run",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/orchestration/runs",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"scenario\": \"GREENFIELD\",\n  \"requirement\": \"Build a URL shortener service with core APIs, analytics and reliability features\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Start brownfield run",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/orchestration/runs",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"scenario\": \"BROWNFIELD\",\n  \"requirement\": \"Add click analytics and link expiry to the existing URL shortener\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Start ambiguous run",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/orchestration/runs",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"scenario\": \"AMBIGUOUS\",\n  \"requirement\": \"Make it faster and more secure\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Get run status",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/orchestration/runs/{{runId}}",
+            "description": ""
+          }
+        },
+        {
+          "name": "Approve gate",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/orchestration/runs/{{runId}}/gates/REQUIREMENTS",
+            "description": "Gate values: REQUIREMENTS, DESIGN, RELEASE",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"approver\": \"Babu\",\n  \"approved\": true,\n  \"reason\": \"Reviewed and approved\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Run metrics",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/orchestration/runs/{{runId}}/metrics",
+            "description": ""
+          }
+        },
+        {
+          "name": "Audit log",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/orchestration/runs/{{runId}}/audit",
+            "description": ""
+          }
+        }
+      ]
+    }
+  ]
+}

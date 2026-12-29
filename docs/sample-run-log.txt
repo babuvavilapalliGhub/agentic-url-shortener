@@ -1,0 +1,110 @@
+=== Sample end-to-end run (captured 2026-12-29T02:32:29Z) ===
+
+$ curl localhost:8080/api/health
+{"timestamp":"2026-12-29T02:32:29.955078896Z","status":"UP"}
+
+$ POST /api/urls {"longUrl":"https://www.schwab.com","customAlias":"schwab-home"}
+{"code":"schwab-home","shortUrl":"http://localhost:8080/schwab-home","longUrl":"https://www.schwab.com","createdAt":"2026-12-29T02:32:30.802329946Z","expiresAt":null}
+
+$ curl -i localhost:8080/schwab-home
+HTTP/1.1 302 
+Location: https://www.schwab.com
+Content-Length: 0
+
+$ GET /api/urls/schwab-home/stats
+{"code":"schwab-home","longUrl":"https://www.schwab.com","totalClicks":1,"clicksByDay":{"2026-12-29":1},"topReferrers":[{"referrer":"https://example.com","clicks":1}],"createdAt":"2026-12-29T02:32:30.802330Z","expiresAt":null}
+
+$ POST /api/orchestration/runs GREENFIELD -> greenfield-62c5d6bf
+run status: WAITING_APPROVAL
+  requirements WAITING_APPROVAL
+  design PENDING
+  impl-api PENDING
+  impl-persistence PENDING
+  impl-analytics PENDING
+  tests PENDING
+  security PENDING
+  remediation PENDING
+  docs PENDING
+  release PENDING
+
+$ approve gate REQUIREMENTS
+run status: WAITING_APPROVAL
+  requirements PASSED
+  design WAITING_APPROVAL
+  impl-api PENDING
+  impl-persistence PENDING
+  impl-analytics PENDING
+  tests PENDING
+  security PENDING
+  remediation PENDING
+  docs PENDING
+  release PENDING
+
+$ approve gate DESIGN
+run status: WAITING_APPROVAL
+  requirements PASSED
+  design PASSED
+  impl-api PASSED
+  impl-persistence PASSED
+  impl-analytics PASSED
+  tests PASSED
+  security PASSED
+  remediation SKIPPED
+  docs PASSED
+  release WAITING_APPROVAL
+
+$ approve gate RELEASE
+run status: COMPLETED
+  requirements PASSED
+  design PASSED
+  impl-api PASSED
+  impl-persistence PASSED
+  impl-analytics PASSED
+  tests PASSED
+  security PASSED
+  remediation SKIPPED
+  docs PASSED
+  release PASSED
+
+$ GET /api/orchestration/runs/greenfield-62c5d6bf/metrics
+{
+    "runId": "greenfield-62c5d6bf",
+    "successRate": 1.0,
+    "totalNodes": 10,
+    "passedNodes": 9,
+    "retryCount": 0,
+    "retryFrequency": 0.0,
+    "rollbackCount": 0,
+    "mttrMillis": 0,
+    "endToEndLatencyMillis": 404,
+    "status": "COMPLETED"
+}
+
+$ audit trail (event sequence)
+RUN_CREATED - orchestrator
+NODE_STARTED requirements requirements-analyst
+NODE_PASSED requirements requirements-analyst
+WAITING_APPROVAL requirements orchestrator
+GATE_APPROVED - babu
+NODE_STARTED design architect
+NODE_PASSED design architect
+WAITING_APPROVAL design orchestrator
+GATE_APPROVED - babu
+NODE_STARTED impl-analytics implementer
+NODE_STARTED impl-persistence implementer
+NODE_PASSED impl-persistence implementer
+NODE_STARTED impl-api implementer
+NODE_PASSED impl-analytics implementer
+NODE_PASSED impl-api implementer
+NODE_STARTED tests tester
+NODE_PASSED tests tester
+NODE_STARTED docs doc-writer
+NODE_STARTED security security-reviewer
+NODE_PASSED docs doc-writer
+NODE_PASSED security security-reviewer
+NODE_SKIPPED remediation orchestrator
+NODE_STARTED release release-manager
+NODE_PASSED release release-manager
+WAITING_APPROVAL release orchestrator
+GATE_APPROVED - babu
+RUN_COMPLETED - orchestrator

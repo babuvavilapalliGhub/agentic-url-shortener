@@ -1,0 +1,150 @@
+# Agentic Software Engineering System — URL Shortener
+
+A working prototype that transforms a requirement into a reviewable engineering
+outcome using an agentic execution model. It contains two cooperating parts in
+one Spring Boot deployable:
+
+1. **The product** — a URL shortener service with core APIs, click analytics,
+   expiry, and reliability features (SSRF guard, rate limiting, structured errors).
+2. **The agentic orchestration layer** — a governed SDLC workflow engine that
+   decomposes a requirement into an explicit dependency graph, executes
+   specialist agents in parallel where safe, pauses at human approval gates,
+   enforces policy guardrails, and records an audit-grade trail with
+   reliability metrics.
+
+The guiding principle: **agents execute under defined autonomy boundaries;
+humans own oversight, approvals, and final quality.**
+
+> AI assistance was used during development, as the assignment permits; every
+> design decision, gate, and line of the final submission was reviewed and is
+> owned by me.
+
+## Quick start
+
+Requirements: JDK 21 and Maven 3.9+.
+
+```bash
+mvn test                 # full unit + integration suite
+mvn spring-boot:run      # starts on http://localhost:8080
+```
+
+No database setup is needed: the prototype uses embedded H2. The production
+path (PostgreSQL, Redis-backed rate limiting) is described in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Try the shortener
+
+```bash
+# Create a short link
+curl -X POST localhost:8080/api/urls -H 'Content-Type: application/json' \
+  -d '{"longUrl":"https://www.schwab.com"}'
+# -> 201 {"code":"aB3x9Kq","shortUrl":"http://localhost:8080/aB3x9Kq",...}
+
+# Custom alias + expiry
+curl -X POST localhost:8080/api/urls -H 'Content-Type: application/json' \
+  -d '{"longUrl":"https://example.com/report","customAlias":"q4-report","expiresAt":"2027-01-31T00:00:00Z"}'
+
+# Redirect (302) and record a click
+curl -i localhost:8080/q4-report
+
+# Analytics
+curl localhost:8080/api/urls/q4-report/stats
+```
+
+## Try the orchestration layer
+
+```bash
+# Start a greenfield run — it pauses at the requirements gate
+curl -X POST localhost:8080/api/orchestration/runs -H 'Content-Type: application/json' \
+  -d '{"scenario":"GREENFIELD","requirement":"Build a URL shortener with analytics"}'
+
+# Approve each human gate (REQUIREMENTS, then DESIGN, then RELEASE)
+curl -X POST localhost:8080/api/orchestration/runs/<runId>/gates/REQUIREMENTS \
+  -H 'Content-Type: application/json' \
+  -d '{"approver":"babu","approved":true,"reason":"Scope confirmed"}'
+
+# Inspect graph state, audit trail, and reliability metrics
+curl localhost:8080/api/orchestration/runs/<runId>
+curl localhost:8080/api/orchestration/runs/<runId>/audit
+curl localhost:8080/api/orchestration/runs/<runId>/metrics
+```
+
+Scenarios: `GREENFIELD`, `BROWNFIELD` (impact analysis first), `AMBIGUOUS`
+(clarification questions + recorded assumptions before design). See
+[docs/SCENARIOS.md](docs/SCENARIOS.md) for the walkthrough of each.
+
+## Architecture at a glance
+
+```mermaid
+flowchart TD
+    REQ[Requirement] --> RA[requirements-analyst]
+    RA --> G1{{Human gate: requirements}}
+    G1 --> ARCH[architect]
+    ARCH --> G2{{Human gate: design}}
+    G2 --> API[impl-api]
+    G2 --> DB[impl-persistence]
+    G2 --> AN[impl-analytics]
+    API --> TEST[test suite - join barrier]
+    DB --> TEST
+    AN --> TEST
+    TEST --> SEC[security review]
+    SEC -->|errorCount > 0| REM[remediation]
+    TEST --> DOC[documentation]
+    SEC --> G3{{Human gate: release}}
+    DOC --> G3
+    G3 --> REL[release readiness]
+```
+
+Execution is **not** linear chaining. The engine recomputes the ready set
+from the graph on every tick: independent branches run in parallel, the test
+node is a join barrier, the remediation branch stays dormant unless the
+security review reports errors, and a node can only pass its exit gate with
+machine evidence (an artifact on disk / a check result) — never on an
+agent's word alone.
+
+## API reference
+
+### Shortener
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/api/urls` | Create short URL. Body: `longUrl`, optional `customAlias`, optional `expiresAt`. 201 / 400 / 409 / 429 |
+| GET | `/{code}` | 302 redirect, records click. 404 unknown, 410 expired |
+| GET | `/api/urls/{code}/stats` | Total clicks, clicks by day, top referrers |
+| GET | `/api/health` | Liveness |
+
+Errors use one structured shape: `{"timestamp","status","code","message"}`.
+
+### Orchestration
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/api/orchestration/runs` | Start a run (`scenario`, `requirement`) |
+| GET | `/api/orchestration/runs/{id}` | Graph state, approvals, assumptions, questions |
+| POST | `/api/orchestration/runs/{id}/gates/{gate}` | Approve/reject a human gate |
+| POST | `/api/orchestration/runs/{id}/halt` / `/resume` | Safe-stop and human resume |
+| POST | `/api/orchestration/runs/{id}/nodes/{nodeId}/changed?newHash=` | Simulate upstream change → stale re-plan |
+| GET | `/api/orchestration/runs/{id}/metrics` | Success rate, retries, rollbacks, MTTR, latency |
+| GET | `/api/orchestration/runs/{id}/audit` | Append-only audit trail (also JSONL on disk) |
+
+## Testing approach
+
+`mvn test` runs the full suite (JUnit 5, Spring Boot Test, MockMvc):
+
+- **Shortener:** URL/SSRF validation matrix, rate-limiter unit tests, and
+  end-to-end API tests (create, redirect + click recording, stats, alias
+  conflict 409, expiry 410, private-IP blocking, rate limit 429).
+- **Orchestration:** gate blocking and rejection, parallel branches feeding
+  the join barrier, conditional remediation skip, bounded retries → rollback
+  → halt → resume (MTTR), exit-gate evidence enforcement, stale re-planning,
+  policy denials (destructive commands, release-before-gate, out-of-scope
+  writes), metrics and audit lineage.
+
+## Documents
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — components, orchestration
+  model, control flow, key decisions and alternatives
+- [docs/SCENARIOS.md](docs/SCENARIOS.md) — greenfield, brownfield, ambiguous
+- [docs/FINAL-SUMMARY.md](docs/FINAL-SUMMARY.md) — plan, rationale,
+  risks/trade-offs, assumptions, limitations
+- [docs/sample-run-log.txt](docs/sample-run-log.txt) — a real captured run

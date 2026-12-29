@@ -1,0 +1,27 @@
+package com.babu.agentic.orchestration;
+import org.junit.jupiter.api.Test; import static org.junit.jupiter.api.Assertions.*;
+import static com.babu.agentic.orchestration.Model.*;
+class GraphFactoryTest {
+    @Test void greenfieldHasThreeHumanGates(){
+        var gates=GraphFactory.graphFor(ScenarioType.GREENFIELD).stream()
+            .map(NodeDef::gate).filter(g->g!=Gate.NONE).toList();
+        assertEquals(java.util.List.of(Gate.REQUIREMENTS,Gate.DESIGN,Gate.RELEASE),gates);}
+    @Test void testNodeIsJoinBarrier(){
+        NodeDef tests=GraphFactory.graphFor(ScenarioType.GREENFIELD).stream()
+            .filter(n->n.id().equals("tests")).findFirst().orElseThrow();
+        assertEquals(3,tests.dependencies().size()); assertEquals(JoinPolicy.ALL,tests.joinPolicy());}
+    @Test void remediationIsConditional(){
+        NodeDef rem=GraphFactory.graphFor(ScenarioType.GREENFIELD).stream()
+            .filter(n->n.id().equals("remediation")).findFirst().orElseThrow();
+        assertEquals("security.errorCount>0",rem.condition());}
+    @Test void brownfieldStartsWithImpactAnalysis(){
+        assertEquals("impact",GraphFactory.graphFor(ScenarioType.BROWNFIELD).get(0).id());}
+    @Test void ambiguousStartsWithClarify(){
+        assertEquals("clarify",GraphFactory.graphFor(ScenarioType.AMBIGUOUS).get(0).id());}
+    @Test void ambiguityDetectionFindsVagueWords(){
+        var q=AgentWorkers.ambiguities("make it faster and more secure");
+        assertTrue(q.size()>=2);}
+    @Test void clearRequirementHasNoQuestions(){
+        assertTrue(AgentWorkers.ambiguities(
+            "Build a URL shortener with create, redirect, stats and expiry APIs").isEmpty());}
+}
