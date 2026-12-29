@@ -28,7 +28,9 @@ public class OrchestrationEngine {
 
     public Run start(ScenarioType scenario,String requirement){
         String id=scenario.name().toLowerCase(Locale.ROOT)+"-"+UUID.randomUUID().toString().substring(0,8);
-        Run run=new Run(id,scenario,requirement,GraphFactory.graphFor(scenario));
+        java.util.List<NodeDef> defs=GraphFactory.graphFor(scenario);
+        GraphValidator.analyze(defs); // reject cycles/unknown deps before any execution
+        Run run=new Run(id,scenario,requirement,defs);
         runs.put(id,run);
         audit.record(id,null,"orchestrator","RUN_CREATED",scenario+": "+requirement);
         execute(run);
@@ -55,8 +57,25 @@ public class OrchestrationEngine {
         if(run.status!=RunStatus.WAITING_APPROVAL||waiting.def.gate()!=gate)
             throw ApiException.conflict("GATE_MISMATCH",
                 "Run is waiting on "+waiting.def.gate()+", not "+gate);
+        // Ambiguity must be resolved, not waved through: every clarifying
+        // question needs a recorded answer/assumption before approval.
+        if(approved&&gate==Gate.REQUIREMENTS&&!run.clarifyingQuestions.isEmpty()){
+            int provided=(assumptions==null?0:assumptions.size())+run.assumptions.size();
+            if(provided<run.clarifyingQuestions.size())
+                throw ApiException.conflict("UNRESOLVED_QUESTIONS",
+                    run.clarifyingQuestions.size()+" clarifying question(s) must be answered "
+                    +"or explicitly assumed before REQUIREMENTS approval; provided "+provided
+                    +". Questions: "+run.clarifyingQuestions);
+        }
+        PolicyEngine.Decision gov=policy.checkApproval(waiting.def,approver,approved,reason);
+        if(!gov.allowed()) throw ApiException.badRequest("GOVERNANCE_DENIED",gov.reason());
         if(assumptions!=null) run.assumptions.addAll(assumptions);
-        run.approvals.add(new Approval(gate,approver,approved?"APPROVED":"REJECTED",reason,Instant.now()));
+        if(run.gateWaitingSince!=null){
+            run.gateWaitMillis+=Duration.between(run.gateWaitingSince,Instant.now()).toMillis();
+            run.gateWaitingSince=null;}
+        String fingerprint=fingerprint(waiting);
+        run.approvals.add(new Approval(gate,approver,approved?"APPROVED":"REJECTED",reason,
+            Instant.now(),waiting.def.id(),fingerprint));
         audit.record(runId,null,approver,"GATE_"+(approved?"APPROVED":"REJECTED"),
             gate+" - "+reason+(run.assumptions.isEmpty()?"":" assumptions="+run.assumptions));
         if(!approved){halt(run,null,"Gate "+gate+" rejected by "+approver);return run;}
@@ -130,6 +149,27 @@ public class OrchestrationEngine {
             total==0?0:(double)run.retryCount/total,run.rollbackCount,run.mttrMillis,latency,run.status);
     }
 
+    /** Static graph analysis (levels, critical path, parallelism) for a run. */
+    public GraphValidator.Analysis graphAnalysis(String runId){
+        Run run=get(runId);
+        return GraphValidator.analyze(run.nodes.values().stream().map(n->n.def).toList());
+    }
+    /** Aggregate reliability across every run this instance has executed. */
+    public java.util.Map<String,Object> aggregateMetrics(){
+        java.util.List<Run> all=new java.util.ArrayList<>(runs.values());
+        long completed=all.stream().filter(r->r.status==RunStatus.COMPLETED).count();
+        long halted=all.stream().filter(r->r.status==RunStatus.HALTED).count();
+        int retries=all.stream().mapToInt(r->r.retryCount).sum();
+        int rollbacks=all.stream().mapToInt(r->r.rollbackCount).sum();
+        long gateWait=all.stream().mapToLong(r->r.gateWaitMillis).sum();
+        return java.util.Map.of("totalRuns",all.size(),"completedRuns",completed,
+            "haltedRuns",halted,"completionRate",all.isEmpty()?1.0:(double)completed/all.size(),
+            "totalRetries",retries,"totalRollbacks",rollbacks,"totalGateWaitMillis",gateWait);
+    }
+    private String fingerprint(NodeState n){
+        try{return AgentWorkers.sha256(n.def.id()+"|"+n.evidence+"|"+n.outputHash);}
+        catch(Exception e){return "unknown";}
+    }
     // ---- engine internals ----
     private synchronized void execute(Run run){
         while(run.status==RunStatus.RUNNING){
@@ -158,6 +198,7 @@ public class OrchestrationEngine {
             for(NodeState n:ready){
                 if(n.status==NodeStatus.PASSED&&n.def.gate()!=Gate.NONE&&!run.gateApproved(n.def.gate())){
                     n.status=NodeStatus.WAITING_APPROVAL; run.status=RunStatus.WAITING_APPROVAL;
+                    run.gateWaitingSince=Instant.now();
                     audit.record(run.id,n.def.id(),"orchestrator","WAITING_APPROVAL",
                         "Human gate "+n.def.gate()+" required after "+n.def.id()
                         +" (evidence="+n.evidence+")");

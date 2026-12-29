@@ -44,7 +44,17 @@ public final class Model {
         public Map<String,Object> results=new LinkedHashMap<>();
         NodeState(NodeDef def){this.def=def;}
     }
-    public record Approval(Gate gate,String approver,String decision,String reason,Instant at){}
+    /**
+     * A human gate decision, cryptographically bound to what was reviewed:
+     * fingerprint = hash(nodeId + evidence + outputHash). If the artifact
+     * changes after approval, the fingerprint no longer matches and the
+     * approval is void (see OrchestrationEngine.markUpstreamChanged).
+     */
+    public record Approval(Gate gate,String approver,String decision,String reason,Instant at,
+                           String nodeId,String fingerprint){
+        public Approval(Gate gate,String approver,String decision,String reason,Instant at){
+            this(gate,approver,decision,reason,at,null,null);}
+    }
     public record AuditEvent(Instant at,String runId,String nodeId,String actor,String event,String detail){}
     public record Metrics(String runId,double successRate,int totalNodes,int passedNodes,
                           int retryCount,double retryFrequency,int rollbackCount,
@@ -58,7 +68,7 @@ public final class Model {
         public final List<String> assumptions=new ArrayList<>();
         public final List<String> clarifyingQuestions=new ArrayList<>();
         public RunStatus status=RunStatus.RUNNING;
-        public Instant haltedAt,finishedAt; public long mttrMillis=0;
+        public Instant haltedAt,finishedAt,gateWaitingSince; public long mttrMillis=0; public long gateWaitMillis=0;
         public int retryCount=0,rollbackCount=0;
         Run(String id,ScenarioType scenario,String requirement,List<NodeDef> defs){
             this.id=id;this.scenario=scenario;this.requirement=requirement;
