@@ -52,7 +52,12 @@ public class OrchestrationController {
     @PostMapping("/runs/{id}/amend")
     RunView amend(@PathVariable String id,@RequestParam String newRequirement,
                   @RequestHeader(value="X-Approver-Token",required=false)String token){
-        return view(engine.amendRequirement(id,newRequirement,approvers.authenticate(token).name()));}
+        ApproverDirectory.Identity who=approvers.authenticate(token);
+        if(!who.role().equals("product-owner")&&!who.role().equals("admin"))
+            throw new com.babu.agentic.common.ApiException(
+                org.springframework.http.HttpStatus.FORBIDDEN,"ROLE_NOT_AUTHORIZED",
+                "Requirement amendment requires product-owner role");
+        return view(engine.amendRequirement(id,newRequirement,who.name()));}
     @GetMapping("/runs/{id}/metrics")
     Metrics metrics(@PathVariable String id){return engine.metrics(id);}
     @GetMapping("/runs/{id}/graph")

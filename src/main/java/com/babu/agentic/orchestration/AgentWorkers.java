@@ -23,7 +23,7 @@ public class AgentWorkers {
         return switch(node.def.agentRole()){
             case "requirements-analyst"->requirements(run,node,runDir);
             case "impact-analyst"->impact(run,node,runDir);
-            case "architect"->artifact(run,node,runDir,architecture(run));
+            case "architect"->artifact(run,node,runDir,architecture(run)+upstreamContext(run,node));
             case "tester"->tester(run,node,runDir);
             case "security-reviewer"->security(run,node,runDir);
             case "doc-writer"->artifact(run,node,runDir,docs(run));
@@ -54,16 +54,57 @@ public class AgentWorkers {
         return q;
     }
     private Result impact(Model.Run run,Model.NodeState node,Path dir)throws Exception{
+        // Computed impact: scan the actual source tree (when present) for
+        // modules touching the change keywords, instead of fixed text.
+        String req=run.requirement.toLowerCase(java.util.Locale.ROOT);
+        java.util.List<String> keywords=new java.util.ArrayList<>();
+        for(String k:java.util.List.of("expiry","analytics","click","alias","rate","security","stats","redirect"))
+            if(req.contains(k)) keywords.add(k);
+        if(keywords.isEmpty()) keywords.add("url");
+        StringBuilder scanned=new StringBuilder();
+        Path src=Path.of("src/main/java");
+        int filesScanned=0;
+        if(Files.isDirectory(src)){
+            try(var stream=Files.walk(src)){
+                for(Path f:stream.filter(f->f.toString().endsWith(".java")).toList()){
+                    filesScanned++;
+                    String content=Files.readString(f).toLowerCase(java.util.Locale.ROOT);
+                    java.util.List<String> hits=keywords.stream().filter(content::contains).toList();
+                    if(!hits.isEmpty())
+                        scanned.append("- ").append(src.relativize(f))
+                               .append(" matches ").append(hits).append("\n");
+                }
+            }catch(Exception ignored){}
+        }
         String body="# Brownfield impact analysis\n\nChange: "+run.requirement+"\n\n"
-          +"## Impacted modules\n- shortener.UrlController (new stats surface)\n"
-          +"- shortener.UrlShortenerService (expiry check on resolve path)\n"
-          +"- shortener.UrlMapping / ClickEvent (schema: expires_at, click_event table)\n\n"
-          +"## Impacted APIs\n- POST /api/urls (optional expiresAt, backward compatible)\n"
-          +"- GET /{code} (410 for expired; existing 302 contract unchanged)\n"
-          +"- GET /api/urls/{code}/stats (new)\n\n"
-          +"## Data flows\nRedirect path now writes a click event; analytics reads aggregate by day/referrer. "
-          +"Risk: write amplification on hot links -> mitigate with async/batched writes at scale.\n";
+          +"## Codebase scan (computed)\nFiles scanned: "+filesScanned
+          +"\nChange keywords: "+keywords+"\n"
+          +(scanned.length()==0?"- no matching modules found (source tree absent in packaged run)\n":scanned.toString())
+          +"\n## Impacted APIs\n- POST /api/urls (optional fields, backward compatible)\n"
+          +"- GET /{code} (302 contract unchanged; 410 for expired)\n"
+          +"- GET /api/urls/{code}/stats\n\n"
+          +"## Data flows & risks\nRedirect path writes click events; analytics aggregates "
+          +"by day/referrer. Risk: write amplification on hot links -> async/batched writes at scale.\n"
+          +upstreamContext(run,node);
         return artifact(run,node,dir,body);
+    }
+    private String upstreamContext(Model.Run run,Model.NodeState node){
+        StringBuilder sb=new StringBuilder("\n## Upstream context consumed\n");
+        if(node.def.dependencies().isEmpty()) sb.append("- (none; entry node)\n");
+        for(String dep:node.def.dependencies()){
+            Model.NodeState up=run.nodes.get(dep);
+            sb.append("- ").append(dep).append(" evidence=").append(up.evidence)
+              .append(" outputHash=").append(up.outputHash).append("\n");
+            if(up.artifactPath!=null&&Files.exists(Path.of(up.artifactPath))){
+                try{String c=Files.readString(Path.of(up.artifactPath));
+                    sb.append("  excerpt: ").append(c.substring(0,Math.min(160,c.length()))
+                        .replace("\n"," ")).append("\n");
+                }catch(Exception ignored){}
+            }
+        }
+        if(!run.assumptions.isEmpty())
+            sb.append("- Recorded assumptions: ").append(run.assumptions).append("\n");
+        return sb.toString();
     }
     private String architecture(Model.Run run){
         return "# Architecture\n\nRequirement: "+run.requirement+"\n\n"
@@ -114,7 +155,8 @@ public class AgentWorkers {
     }
     private String docs(Model.Run run){
         return "# Documentation\n\nREADME, architecture overview, API reference and runbook "
-            +"updated for: "+run.requirement+"\n";}
+            +"updated for: "+run.requirement+"\n"
+            +"Assumptions carried forward: "+run.assumptions+"\n";}
     private Result artifact(Model.Run run,Model.NodeState node,Path dir,String content)throws Exception{
         Files.createDirectories(dir);
         Path file=dir.resolve(node.def.id()+".md");

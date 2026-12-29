@@ -190,4 +190,47 @@ class OrchestrationEngineTest {
                 List.of("Q1: total, per-day, referrer; 90-day retention"),"deadbeef"));
         assertEquals("FINGERPRINT_MISMATCH",ex.code());
         assertNotNull(engine.waitingFingerprint(id));}
+
+    @Test void missingFingerprintIsRejected(){
+        Run r=engine.start(ScenarioType.GREENFIELD,"Build a URL shortener with analytics");
+        String id=r.id;
+        var ex=assertThrows(com.babu.agentic.common.ApiException.class,
+            ()->engine.decideGate(id,Gate.REQUIREMENTS,"babu","product-owner",true,"ok",
+                List.of("Q1: total, per-day, referrer; 90-day retention"),null));
+        assertEquals("FINGERPRINT_REQUIRED",ex.code());}
+    @Test void wrongRoleIs403(){
+        Run r=engine.start(ScenarioType.GREENFIELD,"Build a URL shortener with analytics");
+        String id=r.id;
+        var ex=assertThrows(com.babu.agentic.common.ApiException.class,
+            ()->engine.decideGate(id,Gate.REQUIREMENTS,"mallory","architect",true,"ok",
+                List.of("Q1: total, per-day, referrer; 90-day retention"),
+                engine.waitingFingerprint(id)));
+        assertEquals(403,ex.status().value());}
+    @Test void breakGlassRequiresReasonAndAudits(){
+        Run r=engine.start(ScenarioType.GREENFIELD,"Build a URL shortener with analytics");
+        String id=r.id; String fp=engine.waitingFingerprint(id);
+        assertThrows(com.babu.agentic.common.ApiException.class,
+            ()->engine.decideGate(id,Gate.REQUIREMENTS,"admin","admin",true,"",
+                List.of("Q1: total, per-day, referrer; 90-day retention"),fp));
+        r=engine.decideGate(id,Gate.REQUIREMENTS,"admin","admin",true,"PO unavailable, incident",
+            List.of("Q1: total, per-day, referrer; 90-day retention"),fp);
+        assertTrue(audit.events(id).stream().anyMatch(e->e.event().equals("BREAK_GLASS_OVERRIDE")));}
+    @Test void amendRequirementReplansAndVoidsApprovals(){
+        Run r=approveAll(engine.start(ScenarioType.GREENFIELD,"Build a URL shortener with analytics"));
+        assertEquals(RunStatus.COMPLETED,r.status);
+        r=engine.amendRequirement(r.id,"Build a URL shortener with analytics and expiry","babu");
+        assertEquals(RunStatus.WAITING_APPROVAL,r.status);
+        assertTrue(r.approvals.isEmpty());
+        assertTrue(r.requirement.contains("expiry"));}
+    @Test void runStateSurvivesRestart()throws Exception{
+        Run r=engine.start(ScenarioType.GREENFIELD,"Build a URL shortener with analytics");
+        String id=r.id;
+        // Simulate restart: new engine over the same workspace reloads state.
+        java.nio.file.Path ws=java.nio.file.Path.of(
+            r.nodes.get("requirements").artifactPath).getParent().getParent();
+        OrchestrationEngine restarted=new OrchestrationEngine(new AgentWorkers(),
+            new PolicyEngine(),new AuditLog(ws.toString()),ws.toString(),2,1);
+        Run loaded=restarted.get(id);
+        assertEquals(RunStatus.WAITING_APPROVAL,loaded.status);
+        assertEquals(NodeStatus.WAITING_APPROVAL,loaded.nodes.get("requirements").status);}
 }

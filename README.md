@@ -24,7 +24,7 @@ humans own oversight, approvals, and final quality.**
 Requirements: JDK 21 (Maven wrapper included; or Maven 3.9+).
 
 ```bash
-./mvnw test              # full unit + integration suite (85 tests)
+./mvnw test              # full unit + integration suite (90 tests)
 ./mvnw spring-boot:run   # starts on http://localhost:8080
 ```
 
@@ -136,7 +136,7 @@ Errors use one structured shape: `{"timestamp","status","code","message"}`.
 
 ## Testing approach
 
-`mvn test` runs the full suite — **85 tests, all passing** (JUnit 5, Spring Boot Test, MockMvc):
+`mvn test` runs the full suite — **90 tests, all passing** (JUnit 5, Spring Boot Test, MockMvc):
 
 - **Shortener:** URL/SSRF validation matrix, rate-limiter unit tests, and
   end-to-end API tests (create, redirect + click recording, stats, alias

@@ -24,7 +24,7 @@ public class OrchestrationEngine {
             @Value("${app.orchestration.max-retries:3}")int maxRetries,
             @Value("${app.orchestration.retry-backoff-ms:25}")long backoffMs){
         this.workers=workers;this.policy=policy;this.audit=audit;
-        this.workspace=Path.of(workspace);this.maxRetries=maxRetries;this.backoffMs=backoffMs;}
+        this.workspace=Path.of(workspace);this.maxRetries=maxRetries;this.backoffMs=backoffMs;loadSnapshots();}
 
     public Run start(ScenarioType scenario,String requirement){
         String id=scenario.name().toLowerCase(Locale.ROOT)+"-"+UUID.randomUUID().toString().substring(0,8);
@@ -33,7 +33,7 @@ public class OrchestrationEngine {
         Run run=new Run(id,scenario,requirement,defs);
         runs.put(id,run);
         audit.record(id,null,"orchestrator","RUN_CREATED",scenario+": "+requirement);
-        execute(run);
+        execute(run); persist(run);
         return run;
     }
     public Run get(String id){
@@ -118,7 +118,7 @@ public class OrchestrationEngine {
         if(!approved){halt(run,null,"Gate "+gate+" rejected by "+approver);return run;}
         waiting.status=waiting.evidence!=null?NodeStatus.PASSED:NodeStatus.PENDING;
         run.status=RunStatus.RUNNING;
-        execute(run);
+        execute(run); persist(run);
         return run;
     }
     public synchronized Run halt(String runId,String actor,String reason){
@@ -132,7 +132,7 @@ public class OrchestrationEngine {
         run.nodes.values().stream().filter(n->n.status==NodeStatus.HALTED||n.status==NodeStatus.FAILED||n.status==NodeStatus.WAITING_APPROVAL)
             .forEach(n->{n.status=NodeStatus.PENDING;n.attempts=0;n.error=null;});
         audit.record(runId,null,actor,"RUN_RESUMED","Human resumed after safe-stop");
-        execute(run);
+        execute(run); persist(run);
         return run;
     }
     /**
@@ -205,7 +205,7 @@ public class OrchestrationEngine {
             n.status=NodeStatus.PENDING;n.attempts=0;n.evidence=null;n.error=null;}});
         run.nodes.get("requirements").outputHash=hash;
         run.status=RunStatus.RUNNING; run.finishedAt=null;
-        execute(run);
+        execute(run); persist(run);
         return run;
     }
     /** Fingerprint of the evidence currently awaiting approval, or null. */
@@ -235,6 +235,59 @@ public class OrchestrationEngine {
     private String fingerprint(NodeState n){
         try{return AgentWorkers.sha256(n.def.id()+"|"+n.evidence+"|"+n.outputHash);}
         catch(Exception e){return "unknown";}
+    }
+    // ---- durable run state (survives restart) ----
+    /** Snapshot run state to workspace/<runId>/state.properties. */
+    synchronized void persist(Run run){
+        try{
+            Path dir=workspace.resolve(run.id); Files.createDirectories(dir);
+            java.util.Properties props=new java.util.Properties();
+            props.setProperty("scenario",run.scenario.name());
+            props.setProperty("requirement",run.requirement);
+            props.setProperty("status",run.status.name());
+            props.setProperty("retryCount",String.valueOf(run.retryCount));
+            props.setProperty("rollbackCount",String.valueOf(run.rollbackCount));
+            props.setProperty("assumptions",String.join("\u0001",run.assumptions));
+            props.setProperty("questions",String.join("\u0001",run.clarifyingQuestions));
+            run.nodes.values().forEach(n->{
+                props.setProperty("node."+n.def.id()+".status",n.status.name());
+                if(n.evidence!=null) props.setProperty("node."+n.def.id()+".evidence",n.evidence);
+                if(n.outputHash!=null) props.setProperty("node."+n.def.id()+".outputHash",n.outputHash);
+                if(n.artifactPath!=null) props.setProperty("node."+n.def.id()+".artifactPath",n.artifactPath);
+            });
+            try(var out=Files.newOutputStream(dir.resolve("state.properties"))){
+                props.store(out,"orchestration run state");}
+        }catch(Exception ignored){/* snapshot is best-effort; audit remains authoritative */}
+    }
+    private void loadSnapshots(){
+        if(!Files.isDirectory(workspace)) return;
+        try(var stream=Files.list(workspace)){
+            for(Path dir:stream.filter(Files::isDirectory).toList()){
+                Path f=dir.resolve("state.properties");
+                if(!Files.exists(f)) continue;
+                java.util.Properties props=new java.util.Properties();
+                try(var in=Files.newInputStream(f)){props.load(in);}
+                ScenarioType scenario=ScenarioType.valueOf(props.getProperty("scenario","GREENFIELD"));
+                Run run=new Run(dir.getFileName().toString(),scenario,
+                    props.getProperty("requirement",""),GraphFactory.graphFor(scenario));
+                run.status=RunStatus.valueOf(props.getProperty("status","HALTED"));
+                if(run.status==RunStatus.RUNNING) run.status=RunStatus.HALTED; // interrupted by restart
+                run.retryCount=Integer.parseInt(props.getProperty("retryCount","0"));
+                run.rollbackCount=Integer.parseInt(props.getProperty("rollbackCount","0"));
+                String a=props.getProperty("assumptions","");
+                if(!a.isBlank()) run.assumptions.addAll(java.util.List.of(a.split("\u0001")));
+                String q=props.getProperty("questions","");
+                if(!q.isBlank()) run.clarifyingQuestions.addAll(java.util.List.of(q.split("\u0001")));
+                run.nodes.values().forEach(n->{
+                    String s=props.getProperty("node."+n.def.id()+".status");
+                    if(s!=null) n.status=NodeStatus.valueOf(s);
+                    n.evidence=props.getProperty("node."+n.def.id()+".evidence");
+                    n.outputHash=props.getProperty("node."+n.def.id()+".outputHash");
+                    n.artifactPath=props.getProperty("node."+n.def.id()+".artifactPath");
+                });
+                runs.put(run.id,run);
+            }
+        }catch(Exception ignored){}
     }
     // ---- engine internals ----
     private synchronized void execute(Run run){

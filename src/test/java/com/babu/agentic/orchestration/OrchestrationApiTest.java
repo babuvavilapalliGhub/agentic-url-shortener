@@ -16,10 +16,15 @@ class OrchestrationApiTest {
             .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("WAITING_APPROVAL"))
             .andReturn().getResponse().getContentAsString();
         String id=json.readTree(resp).get("id").asText();
-        for(String gate:new String[]{"REQUIREMENTS","DESIGN","RELEASE"}){
-            resp=mvc.perform(post("/api/orchestration/runs/"+id+"/gates/"+gate)
+        String[] gates={"REQUIREMENTS","DESIGN","RELEASE"};
+        String[] tokens={"demo-po-token","demo-arch-token","demo-rm-token"};
+        for(int i=0;i<gates.length;i++){
+            String fp=json.readTree(resp).get("waitingFingerprint").asText();
+            resp=mvc.perform(post("/api/orchestration/runs/"+id+"/gates/"+gates[i])
+                .header("X-Approver-Token",tokens[i])
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"approver\":\"babu\",\"approved\":true,\"reason\":\"ok\",\"assumptions\":[\"internal users; SLOs per requirements matrix\"]}"))
+                .content("{\"approved\":true,\"reason\":\"ok\",\"expectedFingerprint\":\""+fp
+                    +"\",\"assumptions\":[\"Q1: internal staff users; success = every link resolves\"]}")
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();}
         org.junit.jupiter.api.Assertions.assertEquals("COMPLETED",json.readTree(resp).get("status").asText());
         mvc.perform(get("/api/orchestration/runs/"+id+"/metrics")).andExpect(status().isOk())
