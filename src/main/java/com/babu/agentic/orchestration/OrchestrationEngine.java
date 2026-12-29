@@ -45,13 +45,22 @@ public class OrchestrationEngine {
     public synchronized Run decideGate(String runId,Gate gate,String approver,boolean approved,String reason,
                                        List<String> assumptions){
         Run run=get(runId);
+        // Gate identity check: an approval only counts for the gate the run
+        // is actually waiting on. Approving RELEASE while REQUIREMENTS is
+        // pending must not open requirements or pre-approve release.
+        NodeState waiting=run.nodes.values().stream()
+            .filter(n->n.status==NodeStatus.WAITING_APPROVAL).findFirst()
+            .orElseThrow(()->ApiException.conflict("NO_GATE_WAITING",
+                "Run "+runId+" is not waiting for approval"));
+        if(run.status!=RunStatus.WAITING_APPROVAL||waiting.def.gate()!=gate)
+            throw ApiException.conflict("GATE_MISMATCH",
+                "Run is waiting on "+waiting.def.gate()+", not "+gate);
         if(assumptions!=null) run.assumptions.addAll(assumptions);
         run.approvals.add(new Approval(gate,approver,approved?"APPROVED":"REJECTED",reason,Instant.now()));
         audit.record(runId,null,approver,"GATE_"+(approved?"APPROVED":"REJECTED"),
             gate+" - "+reason+(run.assumptions.isEmpty()?"":" assumptions="+run.assumptions));
         if(!approved){halt(run,null,"Gate "+gate+" rejected by "+approver);return run;}
-        run.nodes.values().stream().filter(n->n.status==NodeStatus.WAITING_APPROVAL)
-            .forEach(n->n.status=n.evidence!=null?NodeStatus.PASSED:NodeStatus.PENDING);
+        waiting.status=waiting.evidence!=null?NodeStatus.PASSED:NodeStatus.PENDING;
         run.status=RunStatus.RUNNING;
         execute(run);
         return run;
@@ -64,7 +73,7 @@ public class OrchestrationEngine {
         if(run.status!=RunStatus.HALTED) return run;
         if(run.haltedAt!=null) run.mttrMillis+=Duration.between(run.haltedAt,Instant.now()).toMillis();
         run.haltedAt=null; run.status=RunStatus.RUNNING;
-        run.nodes.values().stream().filter(n->n.status==NodeStatus.HALTED||n.status==NodeStatus.FAILED)
+        run.nodes.values().stream().filter(n->n.status==NodeStatus.HALTED||n.status==NodeStatus.FAILED||n.status==NodeStatus.WAITING_APPROVAL)
             .forEach(n->{n.status=NodeStatus.PENDING;n.attempts=0;n.error=null;});
         audit.record(runId,null,actor,"RUN_RESUMED","Human resumed after safe-stop");
         execute(run);
@@ -85,13 +94,28 @@ public class OrchestrationEngine {
         Set<String> affected=new HashSet<>(Set.of(nodeId));
         while(progressed){progressed=false;
             for(NodeState n:run.nodes.values()){
-                if(n.status==NodeStatus.PASSED&&n.def.dependencies().stream().anyMatch(affected::contains)){
+                // WAITING_APPROVAL and SKIPPED nodes are stale too: a release
+                // approval recorded against old upstream results must not
+                // survive a re-plan, and a skipped conditional branch must
+                // be re-evaluated against the new output.
+                if((n.status==NodeStatus.PASSED||n.status==NodeStatus.WAITING_APPROVAL
+                        ||n.status==NodeStatus.SKIPPED)
+                        &&n.def.dependencies().stream().anyMatch(affected::contains)){
                     n.status=NodeStatus.STALE; staled.add(n.def.id()); affected.add(n.def.id()); progressed=true;
                     audit.record(runId,n.def.id(),"orchestrator","NODE_STALE",
                         "Upstream "+nodeId+" changed; re-queued for re-execution");
                 }}}
         staled.forEach(id->run.nodes.get(id).status=NodeStatus.PENDING);
-        if(!staled.isEmpty()&&run.status==RunStatus.COMPLETED){run.status=RunStatus.RUNNING;execute(run);}
+        if(!staled.isEmpty()){
+            // Approvals for gates that are now stale no longer count: the
+            // human approved evidence produced from the old upstream output.
+            Set<Gate> staleGates=new HashSet<>();
+            staled.forEach(id->{Gate g=run.nodes.get(id).def.gate(); if(g!=Gate.NONE) staleGates.add(g);});
+            run.approvals.removeIf(a->staleGates.contains(a.gate()));
+            if(run.status==RunStatus.COMPLETED||run.status==RunStatus.WAITING_APPROVAL){
+                run.status=RunStatus.RUNNING; run.finishedAt=null; execute(run);
+            }
+        }
         return staled;
     }
     public Metrics metrics(String runId){

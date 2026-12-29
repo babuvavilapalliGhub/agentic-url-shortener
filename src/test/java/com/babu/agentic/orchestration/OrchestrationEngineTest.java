@@ -9,8 +9,11 @@ class OrchestrationEngineTest {
         workers=new AgentWorkers(); audit=new AuditLog(ws.toString());
         engine=new OrchestrationEngine(workers,new PolicyEngine(),audit,ws.toString(),2,1);}
     private Run approveAll(Run r){
-        for(Gate g:List.of(Gate.REQUIREMENTS,Gate.DESIGN,Gate.RELEASE))
-            if(r.status==RunStatus.WAITING_APPROVAL) r=engine.decideGate(r.id,g,"babu",true,"approved",List.of());
+        while(r.status==RunStatus.WAITING_APPROVAL){
+            Gate waiting=r.nodes.values().stream()
+                .filter(n->n.status==NodeStatus.WAITING_APPROVAL)
+                .findFirst().orElseThrow().def.gate();
+            r=engine.decideGate(r.id,waiting,"babu",true,"approved",List.of());}
         return r;}
     @Test void greenfieldPausesAtRequirementsGate(){
         Run r=engine.start(ScenarioType.GREENFIELD,"Build a URL shortener with analytics");
@@ -96,4 +99,37 @@ class OrchestrationEngineTest {
         Run r=engine.start(ScenarioType.BROWNFIELD,"Add analytics");
         r=engine.halt(r.id,"babu","pause");
         assertEquals(RunStatus.HALTED,r.status);}
+
+    @Test void approvingWrongGateIsRejected(){
+        Run r=engine.start(ScenarioType.GREENFIELD,"Build a URL shortener");
+        assertEquals(RunStatus.WAITING_APPROVAL,r.status); // waiting on REQUIREMENTS
+        var ex=assertThrows(com.babu.agentic.common.ApiException.class,
+            ()->engine.decideGate(r.id,Gate.RELEASE,"babu",true,"early release",List.of()));
+        assertEquals("GATE_MISMATCH",ex.code());
+        // Requirements still waiting, no approval recorded, run not completed.
+        assertEquals(NodeStatus.WAITING_APPROVAL,r.nodes.get("requirements").status);
+        assertTrue(r.approvals.isEmpty());
+        // Correct gate still works afterwards.
+        r=approveAll(engine.decideGate(r.id,Gate.REQUIREMENTS,"babu",true,"ok",List.of()));
+        assertEquals(RunStatus.COMPLETED,r.status);}
+    @Test void approvingHaltedRunIsRejected(){
+        Run r=engine.start(ScenarioType.GREENFIELD,"Build a URL shortener");
+        r=engine.decideGate(r.id,Gate.REQUIREMENTS,"babu",false,"scope unclear",List.of());
+        assertEquals(RunStatus.HALTED,r.status);
+        assertThrows(com.babu.agentic.common.ApiException.class,
+            ()->engine.decideGate(r.id,Gate.REQUIREMENTS,"babu",true,"retry",List.of()));}
+    @Test void upstreamChangeWhileWaitingOnReleaseReplans(){
+        Run r=engine.start(ScenarioType.GREENFIELD,"Build a URL shortener");
+        r=engine.decideGate(r.id,Gate.REQUIREMENTS,"babu",true,"ok",List.of());
+        r=engine.decideGate(r.id,Gate.DESIGN,"babu",true,"ok",List.of());
+        assertEquals(RunStatus.WAITING_APPROVAL,r.status); // waiting on RELEASE
+        List<String> staled=engine.markUpstreamChanged(r.id,"design","changed-design-hash");
+        assertTrue(staled.contains("release"),"waiting release node must stale: "+staled);
+        assertTrue(staled.contains("tests"));
+        // Stale gate approvals were cleared, run re-executed and pauses again
+        // at the release gate instead of completing on stale evidence.
+        assertEquals(RunStatus.WAITING_APPROVAL,r.status);
+        assertFalse(r.gateApproved(Gate.RELEASE));
+        r=engine.decideGate(r.id,Gate.RELEASE,"babu",true,"re-reviewed",List.of());
+        assertEquals(RunStatus.COMPLETED,r.status);}
 }
