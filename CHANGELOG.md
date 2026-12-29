@@ -5,6 +5,6 @@
 - Static graph validation, execution levels, critical path endpoint
 - Expanded policy guardrails (safety-net, secrets, privilege, egress)
 - Run summary/timeline/aggregate metrics; Actuator health/info/metrics
-- JaCoCo coverage; Maven wrapper; 90 tests
+- JaCoCo coverage; Maven wrapper; 91 tests
 ## 1.0.0
 - URL shortener + agentic orchestration prototype, three scenarios
