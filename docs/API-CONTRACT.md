@@ -1,7 +1,7 @@
 # API contract
 Base: http://localhost:8080. Errors: `{code, message}` with 400 validation, 401 missing token, 403 wrong role, 404 unknown code/run, 409 conflict/gate/fingerprint, 410 expired link, 429 rate limited.
 ## Shortener
-- `POST /api/urls` {url, customAlias?, expiresAt?} -> 201 {code, shortUrl, originalUrl, expiresAt}
+- `POST /api/urls` {longUrl, customAlias?, expiresAt?} -> 201 {code, shortUrl, longUrl, createdAt, expiresAt}
 - `GET /{code}` -> 302 redirect (click recorded); 404 unknown; 410 expired
 - `GET /api/urls/{code}/stats` -> {code, totalClicks, clicksByDay, topReferrers}
 - `GET /api/health` -> {status}
