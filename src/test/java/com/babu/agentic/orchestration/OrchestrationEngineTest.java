@@ -103,8 +103,9 @@ class OrchestrationEngineTest {
     @Test void approvingWrongGateIsRejected(){
         Run r=engine.start(ScenarioType.GREENFIELD,"Build a URL shortener");
         assertEquals(RunStatus.WAITING_APPROVAL,r.status); // waiting on REQUIREMENTS
+        String id=r.id;
         var ex=assertThrows(com.babu.agentic.common.ApiException.class,
-            ()->engine.decideGate(r.id,Gate.RELEASE,"babu",true,"early release",List.of()));
+            ()->engine.decideGate(id,Gate.RELEASE,"babu",true,"early release",List.of()));
         assertEquals("GATE_MISMATCH",ex.code());
         // Requirements still waiting, no approval recorded, run not completed.
         assertEquals(NodeStatus.WAITING_APPROVAL,r.nodes.get("requirements").status);
@@ -116,8 +117,9 @@ class OrchestrationEngineTest {
         Run r=engine.start(ScenarioType.GREENFIELD,"Build a URL shortener");
         r=engine.decideGate(r.id,Gate.REQUIREMENTS,"babu",false,"scope unclear",List.of());
         assertEquals(RunStatus.HALTED,r.status);
+        String id=r.id;
         assertThrows(com.babu.agentic.common.ApiException.class,
-            ()->engine.decideGate(r.id,Gate.REQUIREMENTS,"babu",true,"retry",List.of()));}
+            ()->engine.decideGate(id,Gate.REQUIREMENTS,"babu",true,"retry",List.of()));}
     @Test void upstreamChangeWhileWaitingOnReleaseReplans(){
         Run r=engine.start(ScenarioType.GREENFIELD,"Build a URL shortener");
         r=engine.decideGate(r.id,Gate.REQUIREMENTS,"babu",true,"ok",List.of());
