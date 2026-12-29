@@ -5,6 +5,8 @@ import java.nio.file.*;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -14,6 +16,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class AuditLog {
+  private static final Logger log = LoggerFactory.getLogger(AuditLog.class);
   private final Path workspace;
   private final Map<String, List<Model.AuditEvent>> byRun = new ConcurrentHashMap<>();
 
@@ -52,7 +55,8 @@ public class AuditLog {
           }
         }
       }
-    } catch (Exception ignored) {
+    } catch (Exception e) {
+      log.warn("non-fatal failure in AuditLog: {}", e.toString());
     }
   }
 

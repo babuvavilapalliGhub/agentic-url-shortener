@@ -4,6 +4,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.security.MessageDigest;
 import java.util.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
@@ -14,6 +16,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class AgentWorkers {
+  private static final Logger log = LoggerFactory.getLogger(AgentWorkers.class);
+
   public record Result(
       String artifactPath, String evidence, String outputHash, Map<String, Object> results) {}
 
@@ -117,7 +121,8 @@ public class AgentWorkers {
                 .append(hits)
                 .append("\n");
         }
-      } catch (Exception ignored) {
+      } catch (Exception e) {
+        log.warn("non-fatal failure in AgentWorkers: {}", e.toString());
       }
     }
     String body =
@@ -162,7 +167,8 @@ public class AgentWorkers {
           sb.append("  excerpt: ")
               .append(c.substring(0, Math.min(160, c.length())).replace("\n", " "))
               .append("\n");
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+          log.warn("non-fatal failure in AgentWorkers: {}", e.toString());
         }
       }
     }

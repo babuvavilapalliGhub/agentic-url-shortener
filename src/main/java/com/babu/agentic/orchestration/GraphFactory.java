@@ -2,6 +2,7 @@ package com.babu.agentic.orchestration;
 
 import static com.babu.agentic.orchestration.Model.*;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -11,6 +12,65 @@ import java.util.List;
  */
 public final class GraphFactory {
   private GraphFactory() {}
+
+  /**
+   * Requirement-derived decomposition: the base scenario graph plus extra implementation branches
+   * for capabilities the requirement actually names (expiry/TTL, authentication, observability).
+   * The test join barrier gains those branches as dependencies, so the breakdown depends on the
+   * ask.
+   */
+  public static List<NodeDef> graphFor(ScenarioType scenario, String requirement) {
+    List<NodeDef> base = new ArrayList<>(graphFor(scenario));
+    String req = requirement == null ? "" : requirement.toLowerCase();
+    List<NodeDef> extra = new ArrayList<>();
+    if (req.contains("expir") || req.contains("ttl"))
+      extra.add(
+          NodeDef.builder("impl-expiry", "Implement link expiry")
+              .deps("design")
+              .scope("workspace/src/expiry")
+              .build());
+    if (req.contains("auth") || req.contains("login") || req.contains("api key"))
+      extra.add(
+          NodeDef.builder("impl-auth", "Implement authentication")
+              .deps("design")
+              .scope("workspace/src/auth")
+              .build());
+    if (req.contains("metric") || req.contains("monitor") || req.contains("observab"))
+      extra.add(
+          NodeDef.builder("impl-observability", "Implement metrics and tracing")
+              .deps("design")
+              .scope("workspace/src/observability")
+              .build());
+    java.util.Set<String> existing =
+        base.stream().map(NodeDef::id).collect(java.util.stream.Collectors.toSet());
+    extra.removeIf(d -> existing.contains(d.id()));
+    if (extra.isEmpty()) return base;
+    List<String> extraIds = extra.stream().map(NodeDef::id).toList();
+    List<NodeDef> result = new ArrayList<>();
+    for (NodeDef d : base) {
+      if (d.id().equals("tests")) {
+        List<String> deps = new ArrayList<>(d.dependencies());
+        deps.addAll(extraIds);
+        result.add(
+            new NodeDef(
+                d.id(),
+                d.title(),
+                d.stage(),
+                d.agentRole(),
+                deps,
+                d.joinPolicy(),
+                d.gate(),
+                d.condition(),
+                d.fallbackNodeId(),
+                d.writeScope(),
+                d.plannedAction()));
+        result.addAll(extra);
+      } else {
+        result.add(d);
+      }
+    }
+    return result;
+  }
 
   public static List<NodeDef> graphFor(ScenarioType scenario) {
     return switch (scenario) {

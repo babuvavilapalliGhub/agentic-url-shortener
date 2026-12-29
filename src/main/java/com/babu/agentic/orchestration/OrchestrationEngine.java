@@ -7,6 +7,8 @@ import java.nio.file.*;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -19,6 +21,7 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class OrchestrationEngine {
+  private static final Logger log = LoggerFactory.getLogger(OrchestrationEngine.class);
   private final AgentWorkers workers;
   private final PolicyEngine policy;
   private final AuditLog audit;
@@ -49,7 +52,7 @@ public class OrchestrationEngine {
         scenario.name().toLowerCase(Locale.ROOT)
             + "-"
             + UUID.randomUUID().toString().substring(0, 8);
-    java.util.List<NodeDef> defs = GraphFactory.graphFor(scenario);
+    java.util.List<NodeDef> defs = GraphFactory.graphFor(scenario, requirement);
     GraphValidator.analyze(defs); // reject cycles/unknown deps before any execution
     Run run = new Run(id, scenario, requirement, defs);
     runs.put(id, run);
@@ -475,7 +478,8 @@ public class OrchestrationEngine {
       try (var out = Files.newOutputStream(dir.resolve("state.properties"))) {
         props.store(out, "orchestration run state");
       }
-    } catch (Exception ignored) {
+    } catch (Exception e) {
+      log.warn("non-fatal failure in OrchestrationEngine: {}", e.toString());
       /* snapshot is best-effort; audit remains authoritative */
     }
   }
@@ -496,7 +500,7 @@ public class OrchestrationEngine {
                 dir.getFileName().toString(),
                 scenario,
                 props.getProperty("requirement", ""),
-                GraphFactory.graphFor(scenario));
+                GraphFactory.graphFor(scenario, props.getProperty("requirement", "")));
         run.status = RunStatus.valueOf(props.getProperty("status", "HALTED"));
         if (run.status == RunStatus.RUNNING)
           run.status = RunStatus.HALTED; // interrupted by restart
@@ -533,7 +537,8 @@ public class OrchestrationEngine {
                 });
         runs.put(run.id, run);
       }
-    } catch (Exception ignored) {
+    } catch (Exception e) {
+      log.warn("non-fatal failure in OrchestrationEngine: {}", e.toString());
     }
   }
 
@@ -745,7 +750,8 @@ public class OrchestrationEngine {
     boolean removed = false;
     try {
       removed = Files.deleteIfExists(workspace.resolve(run.id).resolve(n.def.id() + ".md"));
-    } catch (Exception ignored) {
+    } catch (Exception e) {
+      log.warn("non-fatal failure in OrchestrationEngine: {}", e.toString());
       /* best-effort cleanup; audit records outcome */
     }
     audit.record(

@@ -60,4 +60,22 @@ class GraphFactoryTest {
                 "Build a URL shortener with create, redirect, stats and expiry APIs")
             .isEmpty());
   }
+
+  @Test
+  void decompositionDependsOnRequirement() {
+    var plain = GraphFactory.graphFor(ScenarioType.GREENFIELD, "Build a URL shortener");
+    var rich =
+        GraphFactory.graphFor(
+            ScenarioType.GREENFIELD,
+            "Build a URL shortener with link expiry, api key auth and metrics");
+    assertTrue(rich.size() > plain.size(), "named capabilities add branches");
+    assertTrue(rich.stream().anyMatch(d -> d.id().equals("impl-expiry")));
+    assertTrue(rich.stream().anyMatch(d -> d.id().equals("impl-auth")));
+    assertTrue(rich.stream().anyMatch(d -> d.id().equals("impl-observability")));
+    var tests = rich.stream().filter(d -> d.id().equals("tests")).findFirst().orElseThrow();
+    assertTrue(
+        tests
+            .dependencies()
+            .containsAll(java.util.List.of("impl-expiry", "impl-auth", "impl-observability")));
+  }
 }
