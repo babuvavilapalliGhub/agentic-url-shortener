@@ -61,7 +61,7 @@ public final class Model {
                           long mttrMillis,long endToEndLatencyMillis,RunStatus status){}
     /** One orchestration run: graph + state + approvals + lineage. */
     public static final class Run {
-        public final String id; public final ScenarioType scenario; public final String requirement;
+        public final String id; public final ScenarioType scenario; public String requirement;
         public final Instant createdAt=Instant.now();
         public final LinkedHashMap<String,NodeState> nodes=new LinkedHashMap<>();
         public final List<Approval> approvals=new ArrayList<>();

@@ -47,7 +47,7 @@ public class OrchestrationEngine {
      *  the authenticated overload below. */
     public synchronized Run decideGate(String runId,Gate gate,String approver,boolean approved,String reason,
                                        List<String> assumptions){
-        return decideGate(runId,gate,approver,requiredRole(gate),approved,reason,assumptions,null);
+        return decideGate(runId,gate,approver,requiredRole(gate),approved,reason,assumptions,waitingFingerprint(runId));
     }
     public static String requiredRole(Gate gate){
         return switch(gate){
@@ -71,10 +71,17 @@ public class OrchestrationEngine {
         if(run.status!=RunStatus.WAITING_APPROVAL||waiting.def.gate()!=gate)
             throw ApiException.conflict("GATE_MISMATCH",
                 "Run is waiting on "+waiting.def.gate()+", not "+gate);
+        boolean breakGlass="admin".equals(role)&&!requiredRole(gate).equals(role);
         if(!requiredRole(gate).equals(role)&&!"admin".equals(role))
-            throw ApiException.badRequest("ROLE_NOT_AUTHORIZED",
+            throw new ApiException(org.springframework.http.HttpStatus.FORBIDDEN,"ROLE_NOT_AUTHORIZED",
                 "Gate "+gate+" requires role "+requiredRole(gate)+", approver has "+role);
-        if(approved&&expectedFingerprint!=null&&!expectedFingerprint.equals(fingerprint(waiting)))
+        if(breakGlass&&(reason==null||reason.isBlank()))
+            throw ApiException.badRequest("BREAK_GLASS_REASON_REQUIRED",
+                "Admin break-glass approval requires an explicit reason");
+        if(approved&&expectedFingerprint==null)
+            throw ApiException.badRequest("FINGERPRINT_REQUIRED",
+                "expectedFingerprint is required: approve exactly the evidence you reviewed");
+        if(approved&&!expectedFingerprint.equals(fingerprint(waiting)))
             throw ApiException.conflict("FINGERPRINT_MISMATCH",
                 "Evidence changed since review; re-read the run and approve the current fingerprint");
         // Ambiguity must be resolved, not waved through: every clarifying
@@ -104,6 +111,8 @@ public class OrchestrationEngine {
         String fingerprint=fingerprint(waiting);
         run.approvals.add(new Approval(gate,approver,approved?"APPROVED":"REJECTED",reason,
             Instant.now(),waiting.def.id(),fingerprint));
+        if(breakGlass) audit.record(runId,waiting.def.id(),approver,"BREAK_GLASS_OVERRIDE",
+            "Admin approved "+gate+" outside required role "+requiredRole(gate)+": "+reason);
         audit.record(runId,null,approver,"GATE_"+(approved?"APPROVED":"REJECTED"),
             gate+" - "+reason+(run.assumptions.isEmpty()?"":" assumptions="+run.assumptions));
         if(!approved){halt(run,null,"Gate "+gate+" rejected by "+approver);return run;}
@@ -132,6 +141,9 @@ public class OrchestrationEngine {
      * because its evidence was produced against the old input.
      */
     public synchronized List<String> markUpstreamChanged(String runId,String nodeId,String newHash){
+        return markUpstreamChanged(runId,nodeId,newHash,"orchestrator");
+    }
+    public synchronized List<String> markUpstreamChanged(String runId,String nodeId,String newHash,String actor){
         Run run=get(runId); NodeState changed=run.nodes.get(nodeId);
         if(changed==null) throw ApiException.notFound("NODE_NOT_FOUND","No node: "+nodeId);
         if(Objects.equals(changed.outputHash,newHash)) return List.of();
@@ -149,7 +161,7 @@ public class OrchestrationEngine {
                         ||n.status==NodeStatus.SKIPPED)
                         &&n.def.dependencies().stream().anyMatch(affected::contains)){
                     n.status=NodeStatus.STALE; staled.add(n.def.id()); affected.add(n.def.id()); progressed=true;
-                    audit.record(runId,n.def.id(),"orchestrator","NODE_STALE",
+                    audit.record(runId,n.def.id(),actor,"NODE_STALE",
                         "Upstream "+nodeId+" changed; re-queued for re-execution");
                 }}}
         staled.forEach(id->run.nodes.get(id).status=NodeStatus.PENDING);
@@ -177,6 +189,25 @@ public class OrchestrationEngine {
             total==0?0:(double)run.retryCount/total,run.rollbackCount,run.mttrMillis,latency,run.status);
     }
 
+    /**
+     * Amended requirement mid-run: downstream evidence was produced against
+     * the old requirement, so everything from requirements onward stales,
+     * approvals void, questions regenerate, and the run re-plans.
+     */
+    public synchronized Run amendRequirement(String runId,String newRequirement,String actor){
+        Run run=get(runId);
+        audit.record(runId,null,actor,"REQUIREMENT_AMENDED",
+            "Old: "+run.requirement+" | New: "+newRequirement);
+        run.requirement=newRequirement;
+        String hash; try{hash=AgentWorkers.sha256(newRequirement);}catch(Exception e){hash="amended";}
+        run.approvals.clear(); run.assumptions.clear();
+        run.nodes.values().forEach(n->{if(!n.def.id().equals("impact")){
+            n.status=NodeStatus.PENDING;n.attempts=0;n.evidence=null;n.error=null;}});
+        run.nodes.get("requirements").outputHash=hash;
+        run.status=RunStatus.RUNNING; run.finishedAt=null;
+        execute(run);
+        return run;
+    }
     /** Fingerprint of the evidence currently awaiting approval, or null. */
     public String waitingFingerprint(String runId){
         Run run=runs.get(runId); if(run==null) return null;

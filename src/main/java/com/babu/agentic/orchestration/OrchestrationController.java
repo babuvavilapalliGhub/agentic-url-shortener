@@ -44,8 +44,15 @@ public class OrchestrationController {
         return view(engine.resume(id,approvers.authenticate(token).name()));}
     @PostMapping("/runs/{id}/nodes/{nodeId}/changed")
     Map<String,Object> changed(@PathVariable String id,@PathVariable String nodeId,
-                               @RequestParam String newHash){
-        return Map.of("runId",id,"nodeId",nodeId,"staledNodes",engine.markUpstreamChanged(id,nodeId,newHash));}
+                               @RequestParam String newHash,
+                               @RequestHeader(value="X-Approver-Token",required=false)String token){
+        String actor=approvers.authenticate(token).name();
+        return Map.of("runId",id,"nodeId",nodeId,
+            "staledNodes",engine.markUpstreamChanged(id,nodeId,newHash,actor));}
+    @PostMapping("/runs/{id}/amend")
+    RunView amend(@PathVariable String id,@RequestParam String newRequirement,
+                  @RequestHeader(value="X-Approver-Token",required=false)String token){
+        return view(engine.amendRequirement(id,newRequirement,approvers.authenticate(token).name()));}
     @GetMapping("/runs/{id}/metrics")
     Metrics metrics(@PathVariable String id){return engine.metrics(id);}
     @GetMapping("/runs/{id}/graph")
