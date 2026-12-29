@@ -128,7 +128,8 @@ public final class RequirementsMatrix {
           new Row(
               "FR-" + (n++),
               "Requirement-named authentication",
-              "Unauthenticated create rejected; approver identity from token, never body",
+              "Branch planned in graph; gate approver identity from token, never body; shortener"
+                  + " API auth out of prototype scope",
               "impl-auth",
               "OrchestrationApiTest"));
     if (req.contains("metric") || req.contains("monitor") || req.contains("observab"))

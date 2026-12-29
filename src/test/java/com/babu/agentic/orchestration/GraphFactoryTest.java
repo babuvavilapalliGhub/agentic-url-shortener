@@ -78,4 +78,16 @@ class GraphFactoryTest {
             .dependencies()
             .containsAll(java.util.List.of("impl-expiry", "impl-auth", "impl-observability")));
   }
+
+  @Test
+  void matrixRowsDeriveFromRequirement() {
+    var plain = RequirementsMatrix.rowsFor("Build a URL shortener");
+    var rich =
+        RequirementsMatrix.rowsFor("Build a shortener with expiry, api key auth and metrics");
+    assertTrue(rich.size() > plain.size());
+    assertTrue(rich.stream().anyMatch(r -> r.deliveredBy().equals("impl-expiry")));
+    assertTrue(rich.stream().anyMatch(r -> r.deliveredBy().equals("impl-auth")));
+    assertTrue(
+        RequirementsMatrix.markdown("with expiry").contains("Requirement-named link expiry"));
+  }
 }
