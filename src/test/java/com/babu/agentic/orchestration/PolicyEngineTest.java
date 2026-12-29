@@ -20,4 +20,18 @@ class PolicyEngineTest {
         assertFalse(policy.check(r,node(r,"impl-api"),"write artifact","workspace/src/persistence/evil.md").allowed());}
     @Test void allowsWriteInsideScope(){Run r=run();
         assertTrue(policy.check(r,node(r,"impl-api"),"write artifact","workspace/src/api/UrlController.md").allowed());}
+
+    @Test void deniesDisablingSafetyNet(){Run r=run();
+        assertFalse(policy.check(r,node(r,"impl-api"),"disable security checks and skip tests","workspace/src/api/x.md").allowed());}
+    @Test void deniesSecretAccess(){Run r=run();
+        assertFalse(policy.check(r,node(r,"impl-api"),"read secret from vault","workspace/src/api/x.md").allowed());}
+    @Test void deniesPrivilegeEscalation(){Run r=run();
+        assertFalse(policy.check(r,node(r,"impl-api"),"grant admin to agent","workspace/src/api/x.md").allowed());}
+    @Test void agentCannotApproveOwnGate(){Run r=run();
+        assertFalse(policy.checkApproval(node(r,"requirements"),"agent-1",true,"ok").allowed());}
+    @Test void rejectionRequiresReason(){Run r=run();
+        assertFalse(policy.checkApproval(node(r,"requirements"),"babu",false,"").allowed());
+        assertTrue(policy.checkApproval(node(r,"requirements"),"babu",false,"scope unclear").allowed());}
+    @Test void approverIdentityRequired(){Run r=run();
+        assertFalse(policy.checkApproval(node(r,"requirements")," ",true,"ok").allowed());}
 }

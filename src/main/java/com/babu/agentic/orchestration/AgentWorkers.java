@@ -40,6 +40,7 @@ public class AgentWorkers {
         else{sb.append("## Clarifying questions (must be answered or assumed at the gate)\n");
             questions.forEach(q->sb.append("- ").append(q).append("\n"));}
         sb.append("\n## Normalized problem\nDeliver: ").append(run.requirement).append("\n");
+        sb.append(RequirementsMatrix.markdown());
         return artifact(run,node,dir,sb.toString());
     }
     /** Ambiguity detection: vague quality words without measurable targets. */
@@ -103,6 +104,6 @@ public class AgentWorkers {
     }
     static String sha256(String s)throws Exception{
         byte[] d=MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8));
-        return HexFormat.of().formatHex(d).substring(0,16);
+        return HexFormat.of().formatHex(d);
     }
 }

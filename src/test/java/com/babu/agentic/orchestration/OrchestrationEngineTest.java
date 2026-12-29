@@ -13,7 +13,8 @@ class OrchestrationEngineTest {
             Gate waiting=r.nodes.values().stream()
                 .filter(n->n.status==NodeStatus.WAITING_APPROVAL)
                 .findFirst().orElseThrow().def.gate();
-            r=engine.decideGate(r.id,waiting,"babu",true,"approved",List.of());}
+            r=engine.decideGate(r.id,waiting,"babu",true,"approved",
+                r.clarifyingQuestions.stream().map(q->"Assumed: "+q).toList());}
         return r;}
     @Test void greenfieldPausesAtRequirementsGate(){
         Run r=engine.start(ScenarioType.GREENFIELD,"Build a URL shortener with analytics");
@@ -42,14 +43,14 @@ class OrchestrationEngineTest {
         Run r=engine.start(ScenarioType.AMBIGUOUS,"make it faster and more secure");
         assertFalse(r.clarifyingQuestions.isEmpty());
         r=engine.decideGate(r.id,Gate.REQUIREMENTS,"babu",true,"assumptions recorded",
-            List.of("p95 redirect < 50ms","SSRF + rate limiting in scope"));
-        assertEquals(2,r.assumptions.size());}
+            List.of("p95 redirect < 50ms","SSRF + rate limiting in scope","Internal users; success = SLOs met"));
+        assertEquals(3,r.assumptions.size());}
     @Test void failingNodeRetriesThenHaltsWithRollback(){
         AtomicInteger calls=new AtomicInteger();
         workers.override("impl-api",(run,node,dir)->{calls.incrementAndGet();
             throw new IllegalStateException("boom");});
         Run r=engine.start(ScenarioType.GREENFIELD,"Build a URL shortener");
-        r=engine.decideGate(r.id,Gate.REQUIREMENTS,"babu",true,"ok",List.of());
+        r=engine.decideGate(r.id,Gate.REQUIREMENTS,"babu",true,"ok",List.of("Assumed: internal users, SLOs in matrix"));
         r=engine.decideGate(r.id,Gate.DESIGN,"babu",true,"ok",List.of());
         assertEquals(RunStatus.HALTED,r.status);
         assertTrue(calls.get()>1,"bounded retries happened: "+calls.get());
@@ -61,7 +62,7 @@ class OrchestrationEngineTest {
             Path f=dir.resolve("impl-api.md"); Files.createDirectories(dir); Files.writeString(f,"ok");
             return new AgentWorkers.Result(f.toString(),"artifact-exists:impl-api.md","hash",java.util.Map.of());});
         Run r=engine.start(ScenarioType.GREENFIELD,"Build a URL shortener");
-        r=engine.decideGate(r.id,Gate.REQUIREMENTS,"babu",true,"ok",List.of());
+        r=engine.decideGate(r.id,Gate.REQUIREMENTS,"babu",true,"ok",List.of("Assumed: internal users, SLOs in matrix"));
         r=engine.decideGate(r.id,Gate.DESIGN,"babu",true,"ok",List.of());
         assertEquals(RunStatus.HALTED,r.status);
         r=approveAll(engine.resume(r.id,"babu"));
@@ -70,7 +71,7 @@ class OrchestrationEngineTest {
         workers.override("impl-api",(run,node,dir)->
             new AgentWorkers.Result(dir.resolve("nope.md").toString(),"","hash",java.util.Map.of()));
         Run r=engine.start(ScenarioType.GREENFIELD,"Build a URL shortener");
-        r=engine.decideGate(r.id,Gate.REQUIREMENTS,"babu",true,"ok",List.of());
+        r=engine.decideGate(r.id,Gate.REQUIREMENTS,"babu",true,"ok",List.of("Assumed: internal users, SLOs in matrix"));
         r=engine.decideGate(r.id,Gate.DESIGN,"babu",true,"ok",List.of());
         assertEquals(RunStatus.HALTED,r.status);
         assertTrue(r.nodes.get("impl-api").error.contains("Exit gate"));}
@@ -111,7 +112,7 @@ class OrchestrationEngineTest {
         assertEquals(NodeStatus.WAITING_APPROVAL,r.nodes.get("requirements").status);
         assertTrue(r.approvals.isEmpty());
         // Correct gate still works afterwards.
-        r=approveAll(engine.decideGate(r.id,Gate.REQUIREMENTS,"babu",true,"ok",List.of()));
+        r=approveAll(engine.decideGate(r.id,Gate.REQUIREMENTS,"babu",true,"ok",List.of("Assumed: internal users, SLOs in matrix")));
         assertEquals(RunStatus.COMPLETED,r.status);}
     @Test void approvingHaltedRunIsRejected(){
         Run r=engine.start(ScenarioType.GREENFIELD,"Build a URL shortener");
@@ -122,7 +123,7 @@ class OrchestrationEngineTest {
             ()->engine.decideGate(id,Gate.REQUIREMENTS,"babu",true,"retry",List.of()));}
     @Test void upstreamChangeWhileWaitingOnReleaseReplans(){
         Run r=engine.start(ScenarioType.GREENFIELD,"Build a URL shortener");
-        r=engine.decideGate(r.id,Gate.REQUIREMENTS,"babu",true,"ok",List.of());
+        r=engine.decideGate(r.id,Gate.REQUIREMENTS,"babu",true,"ok",List.of("Assumed: internal users, SLOs in matrix"));
         r=engine.decideGate(r.id,Gate.DESIGN,"babu",true,"ok",List.of());
         assertEquals(RunStatus.WAITING_APPROVAL,r.status); // waiting on RELEASE
         List<String> staled=engine.markUpstreamChanged(r.id,"design","changed-design-hash");
@@ -134,4 +135,37 @@ class OrchestrationEngineTest {
         assertFalse(r.gateApproved(Gate.RELEASE));
         r=engine.decideGate(r.id,Gate.RELEASE,"babu",true,"re-reviewed",List.of());
         assertEquals(RunStatus.COMPLETED,r.status);}
+
+    @Test void approvalIsBoundToEvidenceFingerprint(){
+        Run r=engine.start(ScenarioType.GREENFIELD,"Build a URL shortener");
+        r=engine.decideGate(r.id,Gate.REQUIREMENTS,"babu",true,"reviewed",List.of("Assumed: internal users"));
+        var approval=r.approvals.get(0);
+        assertEquals("requirements",approval.nodeId());
+        assertNotNull(approval.fingerprint());
+        assertEquals(64,approval.fingerprint().length());}
+    @Test void rejectionWithoutReasonIsDenied(){
+        Run r=engine.start(ScenarioType.GREENFIELD,"Build a URL shortener");
+        String id=r.id;
+        assertThrows(com.babu.agentic.common.ApiException.class,
+            ()->engine.decideGate(id,Gate.REQUIREMENTS,"babu",false,"",List.of()));
+        assertEquals(RunStatus.WAITING_APPROVAL,r.status);}
+    @Test void graphAnalysisExposesCriticalPath(){
+        Run r=engine.start(ScenarioType.GREENFIELD,"Build a URL shortener");
+        var a=engine.graphAnalysis(r.id);
+        assertTrue(a.criticalPath().contains("tests"));
+        assertTrue(a.edgeCount()>a.nodeCount());}
+    @Test void aggregateMetricsTrackRuns(){
+        approveAll(engine.start(ScenarioType.GREENFIELD,"Build a URL shortener"));
+        var agg=engine.aggregateMetrics();
+        assertEquals(1,agg.get("totalRuns"));
+        assertEquals(1L,agg.get("completedRuns"));}
+
+    @Test void unresolvedClarifyingQuestionsBlockApproval(){
+        Run r=engine.start(ScenarioType.AMBIGUOUS,"make it faster and more secure");
+        assertFalse(r.clarifyingQuestions.isEmpty());
+        String id=r.id;
+        var ex=assertThrows(com.babu.agentic.common.ApiException.class,
+            ()->engine.decideGate(id,Gate.REQUIREMENTS,"babu",true,"looks fine",List.of()));
+        assertEquals("UNRESOLVED_QUESTIONS",ex.code());
+        assertEquals(RunStatus.WAITING_APPROVAL,r.status);}
 }

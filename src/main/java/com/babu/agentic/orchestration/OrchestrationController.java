@@ -43,6 +43,23 @@ public class OrchestrationController {
         return Map.of("runId",id,"nodeId",nodeId,"staledNodes",engine.markUpstreamChanged(id,nodeId,newHash));}
     @GetMapping("/runs/{id}/metrics")
     Metrics metrics(@PathVariable String id){return engine.metrics(id);}
+    @GetMapping("/runs/{id}/graph")
+    GraphValidator.Analysis graph(@PathVariable String id){return engine.graphAnalysis(id);}
+    @GetMapping("/runs/{id}/timeline")
+    List<AuditEvent> timeline(@PathVariable String id){engine.get(id);return audit.events(id);}
+    /** One-screen executive summary: status, gates, metrics, critical path. */
+    @GetMapping("/runs/{id}/summary")
+    Map<String,Object> summary(@PathVariable String id){
+        Run r=engine.get(id); Metrics m=engine.metrics(id);
+        return Map.of("runId",r.id,"scenario",r.scenario.name(),"status",r.status.name(),
+            "requirement",r.requirement,"successRate",m.successRate(),
+            "passedNodes",m.passedNodes()+"/"+m.totalNodes(),
+            "retries",m.retryCount(),"rollbacks",m.rollbackCount(),
+            "mttrMillis",m.mttrMillis(),"gateWaitMillis",r.gateWaitMillis,
+            "approvals",r.approvals,"criticalPath",engine.graphAnalysis(id).criticalPath());
+    }
+    @GetMapping("/metrics")
+    Map<String,Object> aggregate(){return engine.aggregateMetrics();}
     @GetMapping("/runs/{id}/audit")
     List<AuditEvent> audit(@PathVariable String id){engine.get(id);return audit.events(id);}
     private RunView view(Run r){

@@ -24,7 +24,7 @@ humans own oversight, approvals, and final quality.**
 Requirements: JDK 21 (Maven wrapper included; or Maven 3.9+).
 
 ```bash
-./mvnw test              # full unit + integration suite (63 tests)
+./mvnw test              # full unit + integration suite (81 tests)
 ./mvnw spring-boot:run   # starts on http://localhost:8080
 ```
 
@@ -128,10 +128,15 @@ Errors use one structured shape: `{"timestamp","status","code","message"}`.
 | POST | `/api/orchestration/runs/{id}/nodes/{nodeId}/changed?newHash=` | Simulate upstream change → stale re-plan |
 | GET | `/api/orchestration/runs/{id}/metrics` | Success rate, retries, rollbacks, MTTR, latency |
 | GET | `/api/orchestration/runs/{id}/audit` | Append-only audit trail (also JSONL on disk) |
+| GET | `/api/orchestration/runs/{id}/graph` | Execution levels, critical path, parallelism |
+| GET | `/api/orchestration/runs/{id}/summary` | Executive summary: status, gates, metrics |
+| GET | `/api/orchestration/runs/{id}/timeline` | Ordered run timeline (audit replay) |
+| GET | `/api/orchestration/metrics` | Aggregate reliability across runs |
+| GET | `/actuator/health` | Health/info/metrics (Actuator) |
 
 ## Testing approach
 
-`mvn test` runs the full suite — **63 tests, all passing** (JUnit 5, Spring Boot Test, MockMvc):
+`mvn test` runs the full suite — **81 tests, all passing** (JUnit 5, Spring Boot Test, MockMvc):
 
 - **Shortener:** URL/SSRF validation matrix, rate-limiter unit tests, and
   end-to-end API tests (create, redirect + click recording, stats, alias
@@ -150,3 +155,9 @@ Errors use one structured shape: `{"timestamp","status","code","message"}`.
 - [docs/FINAL-SUMMARY.md](docs/FINAL-SUMMARY.md) — plan, rationale,
   risks/trade-offs, assumptions, limitations
 - [docs/sample-run-log.txt](docs/sample-run-log.txt) — a real captured run
+- [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) — traceability matrix,
+  acceptance criteria, capacity/latency targets, ambiguity policy
+- [docs/GOVERNANCE.md](docs/GOVERNANCE.md) — gates, policy, evidence, audit
+- [docs/WORK-BREAKDOWN.md](docs/WORK-BREAKDOWN.md) — decomposition & commit strategy
+- [docs/DEMO.md](docs/DEMO.md) — 5-minute demo script
+- [docs/adr/](docs/adr/) — architecture decision records
