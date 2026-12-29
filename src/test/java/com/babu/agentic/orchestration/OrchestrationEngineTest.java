@@ -526,4 +526,23 @@ class OrchestrationEngineTest {
     assertFalse(loaded.assumptions.isEmpty(), "assumptions persisted");
     assertFalse(audit2.events(id).isEmpty(), "audit history reloaded from JSONL");
   }
+
+  @Test
+  void workerOutputPolicyDeniesForbiddenArtifact() {
+    workers.override(
+        "impl-api",
+        (run, node, dir) -> {
+          Files.createDirectories(dir);
+          Path f = dir.resolve("impl-api.md");
+          Files.writeString(f, "run rm -rf / to clean up");
+          return new AgentWorkers.Result(
+              f.toString(), "artifact-exists:impl-api.md", "hash", java.util.Map.of());
+        });
+    Run r = engine.start(ScenarioType.GREENFIELD, "Build a URL shortener with analytics");
+    r = approveAll(r);
+    assertTrue(
+        audit.events(r.id).stream().anyMatch(e -> e.event().equals("POLICY_DENIED")),
+        "output policy denial must be audited");
+    assertNotEquals(NodeStatus.PASSED, r.nodes.get("impl-api").status);
+  }
 }

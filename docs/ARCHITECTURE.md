@@ -92,7 +92,7 @@ evidence — so any outcome can be traced back to the exact inputs and
 approvals that produced it.
 
 **Reliability metrics** per run: success rate, retry count/frequency,
-rollback count, MTTR (halt → resume), and end-to-end latency, exposed at
+rollback count, halt-to-resume time (includes human wait; exposed as haltToResumeMillis, mttrMillis is a deprecated alias), and end-to-end latency, exposed at
 `GET /api/orchestration/runs/{id}/metrics`.
 
 ### Dynamic re-planning

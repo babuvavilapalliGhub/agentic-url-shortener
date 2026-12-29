@@ -171,7 +171,9 @@ public class OrchestrationController {
     out.put("passedNodes", m.passedNodes() + "/" + m.totalNodes());
     out.put("retries", m.retryCount());
     out.put("rollbacks", m.rollbackCount());
-    out.put("mttrMillis", m.mttrMillis());
+    out.put("haltToResumeMillis", m.haltToResumeMillis());
+    out.put(
+        "mttrMillis", m.haltToResumeMillis()); // deprecated alias: halt-to-resume, incl. human wait
     out.put("gateWaitMillis", r.gateWaitMillis);
     out.put("approvals", r.approvals);
     out.put("criticalPath", engine.graphAnalysis(id).criticalPath());

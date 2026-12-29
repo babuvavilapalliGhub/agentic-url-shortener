@@ -185,7 +185,7 @@ public final class Model {
       int retryCount,
       double retryFrequency,
       int rollbackCount,
-      long mttrMillis,
+      long haltToResumeMillis,
       long endToEndLatencyMillis,
       RunStatus status) {}
 
@@ -201,7 +201,7 @@ public final class Model {
     public final List<String> clarifyingQuestions = new ArrayList<>();
     public RunStatus status = RunStatus.RUNNING;
     public Instant haltedAt, finishedAt, gateWaitingSince;
-    public long mttrMillis = 0;
+    public long haltToResumeMillis = 0;
     public long gateWaitMillis = 0;
     public int retryCount = 0, rollbackCount = 0;
 

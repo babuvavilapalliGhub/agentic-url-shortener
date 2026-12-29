@@ -236,7 +236,7 @@ public class OrchestrationEngine {
     Run run = get(runId);
     if (run.status != RunStatus.HALTED) return run;
     if (run.haltedAt != null)
-      run.mttrMillis += Duration.between(run.haltedAt, Instant.now()).toMillis();
+      run.haltToResumeMillis += Duration.between(run.haltedAt, Instant.now()).toMillis();
     run.haltedAt = null;
     run.status = RunStatus.RUNNING;
     run.nodes.values().stream()
@@ -338,7 +338,7 @@ public class OrchestrationEngine {
         run.retryCount,
         total == 0 ? 0 : (double) run.retryCount / total,
         run.rollbackCount,
-        run.mttrMillis,
+        run.haltToResumeMillis,
         latency,
         run.status);
   }
@@ -681,6 +681,13 @@ public class OrchestrationEngine {
             || !Files.exists(Path.of(r.artifactPath())))
           throw new IllegalStateException(
               "Exit gate failed: no machine evidence for " + n.def.id());
+        // Output policy: every worker result (deterministic or LLM) is checked
+        // before it becomes evidence or is shown for approval.
+        PolicyEngine.Decision out = policy.checkOutput(Files.readString(Path.of(r.artifactPath())));
+        if (!out.allowed()) {
+          audit.record(run.id, n.def.id(), "policy-engine", "POLICY_DENIED", out.reason());
+          throw new IllegalStateException(out.reason());
+        }
         n.evidence = r.evidence();
         n.artifactPath = r.artifactPath();
         n.outputHash = r.outputHash();

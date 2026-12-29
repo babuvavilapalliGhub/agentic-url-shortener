@@ -40,4 +40,4 @@ input/output hashes. `GET /runs/{id}/timeline` replays a run end to end.
 ## Failure posture
 Failures never mutate further: bounded retries with backoff → rollback
 hook → fallback node if defined → HALTED safe-stop. Only a human
-`/resume` restarts execution. MTTR and gate-wait time are measured.
+`/resume` restarts execution. Halt-to-resume time (including human wait) and gate-wait time are measured.
