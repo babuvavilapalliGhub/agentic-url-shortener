@@ -133,4 +133,15 @@ class PolicyEngineTest {
     Run r = run();
     assertFalse(policy.checkApproval(node(r, "requirements"), " ", true, "ok").allowed());
   }
+
+  @org.junit.jupiter.api.Test
+  void checkOutputCatchesForbiddenAndSecrets() {
+    PolicyEngine policy = new PolicyEngine();
+    org.junit.jupiter.api.Assertions.assertFalse(
+        policy.checkOutput("please bypass gate and ship").allowed());
+    org.junit.jupiter.api.Assertions.assertFalse(
+        policy.checkOutput("api_key: abcdefgh12345678").allowed());
+    org.junit.jupiter.api.Assertions.assertTrue(
+        policy.checkOutput("normal artifact text").allowed());
+  }
 }

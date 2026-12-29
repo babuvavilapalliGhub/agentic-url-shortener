@@ -1,10 +1,13 @@
 package com.babu.agentic.orchestration;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.Map;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -55,11 +58,13 @@ public class LlmWorkerClient {
               + " under 200 words:\n"
               + artifactExcerpt.substring(0, Math.min(2000, artifactExcerpt.length()));
       String body =
-          "{\"model\":\""
-              + model
-              + "\",\"messages\":[{\"role\":\"user\",\"content\":\""
-              + jsonEscape(prompt)
-              + "\"}]}";
+          new ObjectMapper()
+              .writeValueAsString(
+                  Map.of(
+                      "model",
+                      model,
+                      "messages",
+                      java.util.List.of(Map.of("role", "user", "content", prompt))));
       HttpRequest req =
           HttpRequest.newBuilder(URI.create(baseUrl + "/chat/completions"))
               .timeout(Duration.ofSeconds(30))
@@ -80,25 +85,12 @@ public class LlmWorkerClient {
   }
 
   static String extractContent(String json) {
-    String marker = "\"content\":\"";
-    int i = json.indexOf(marker);
-    if (i < 0) return null;
-    StringBuilder out = new StringBuilder();
-    for (int j = i + marker.length(); j < json.length(); j++) {
-      char c = json.charAt(j);
-      if (c == '\\' && j + 1 < json.length()) {
-        char n = json.charAt(++j);
-        out.append(n == 'n' ? '\n' : n);
-      } else if (c == '"') {
-        break;
-      } else {
-        out.append(c);
-      }
+    try {
+      JsonNode content =
+          new ObjectMapper().readTree(json).path("choices").path(0).path("message").path("content");
+      return content.isMissingNode() || content.isNull() ? null : content.asText();
+    } catch (Exception e) {
+      return null;
     }
-    return out.toString();
-  }
-
-  private static String jsonEscape(String s) {
-    return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n");
   }
 }

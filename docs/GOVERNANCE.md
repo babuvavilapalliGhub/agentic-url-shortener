@@ -29,7 +29,7 @@ Checked before any node executes; denial halts the run safely:
 
 ## 3. Evidence-based exit gates (verification)
 A node passes only with machine evidence (artifact on disk / check
-result), never on an agent's claim. Missing evidence fails the node,
+result), not on the agent's say-so alone: the deterministic workers produce the artifact and the exit gate verifies it exists with its evidence string (the tester/security workers additionally scan upstream artifacts). This is evidence-of-artifact, not independent proof the work is correct — real CI/scanner reports are the production upgrade. Missing evidence fails the node,
 triggers rollback, bounded retries, then safe-stop.
 
 ## 4. Audit & accountability (traceability)

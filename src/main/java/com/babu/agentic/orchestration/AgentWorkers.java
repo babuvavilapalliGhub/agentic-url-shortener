@@ -256,7 +256,10 @@ public class AgentWorkers {
     String body =
         "# Test report\n\nUpstream artifacts verified on disk: "
             + present
-            + "\nSuite: unit + integration (mvn test). Exit gate requires this evidence file.\n";
+            + "\n"
+            + "Note: this worker verifies upstream artifacts and traceability; it does not execute"
+            + " the test suite. Suite execution evidence comes from CI (mvn verify) and local test"
+            + " runs, not from this agent.\n";
     Result r = artifact(run, node, dir, body);
     return new Result(
         r.artifactPath(),
@@ -313,6 +316,11 @@ public class AgentWorkers {
     // Optional LLM review appended with attribution when a key is configured;
     // deterministic artifact remains the evidence of record either way.
     var llmReview = llm.review(node.def.agentRole(), run.requirement, content);
+    // Governance: LLM text is policy-checked before it enters evidence.
+    if (llmReview.isPresent() && !new PolicyEngine().checkOutput(llmReview.get()).allowed()) {
+      log.warn("LLM review for run {} node {} dropped by output policy", run.id, node.def.id());
+      llmReview = java.util.Optional.empty();
+    }
     if (llmReview.isPresent())
       content =
           content

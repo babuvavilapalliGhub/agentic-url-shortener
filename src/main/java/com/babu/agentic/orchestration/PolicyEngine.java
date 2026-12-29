@@ -51,6 +51,24 @@ public class PolicyEngine {
 
   public record Decision(boolean allowed, String reason) {}
 
+  /**
+   * Policy check on a worker's actual output text (including any LLM-generated section) before it
+   * is hashed, stored as evidence, or shown for approval. Catches forbidden instructions and
+   * secret-looking material the agent produced, not just its declared planned action.
+   */
+  public Decision checkOutput(String output) {
+    String o = output == null ? "" : output.toLowerCase(Locale.ROOT);
+    for (String bad : FORBIDDEN)
+      if (o.contains(bad))
+        return new Decision(false, "Worker output denied by policy: contains '" + bad + "'");
+    for (String bad : DESTRUCTIVE)
+      if (o.contains(bad))
+        return new Decision(false, "Worker output denied by policy: contains '" + bad + "'");
+    if (o.matches("(?s).*(api[_-]?key|password|secret)\\s*[:=]\\s*\\S{8,}.*"))
+      return new Decision(false, "Worker output denied by policy: secret-looking material");
+    return new Decision(true, "allowed");
+  }
+
   public Decision check(Model.Run run, Model.NodeDef node, String action, String writePath) {
     String a = action == null ? "" : action.toLowerCase(Locale.ROOT);
     for (String bad : DESTRUCTIVE)

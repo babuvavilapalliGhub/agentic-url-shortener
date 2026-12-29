@@ -643,6 +643,18 @@ public class OrchestrationEngine {
   }
 
   private void executeNode(Run run, NodeState n) {
+    // Correlation: every log line during node execution carries run/node IDs.
+    org.slf4j.MDC.put("runId", run.id);
+    org.slf4j.MDC.put("nodeId", n.def.id());
+    try {
+      executeNodeInternal(run, n);
+    } finally {
+      org.slf4j.MDC.remove("runId");
+      org.slf4j.MDC.remove("nodeId");
+    }
+  }
+
+  private void executeNodeInternal(Run run, NodeState n) {
     n.upstream = n.def.dependencies();
     n.inputsHash = hashOf(run, n);
     Path runDir = workspace.resolve(run.id);
